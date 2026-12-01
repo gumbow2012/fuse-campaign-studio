@@ -1774,6 +1774,12 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
             .filter(([, value]) => value.type === "video")
             .map(([, value]) => value.url).filter(Boolean);
           if (brandDrop && resolvedImageInputs.length !== 20) throw new Error("All 20 rebranded storyboard frames must finish before animation.");
+          if (brandDrop) {
+            const {data: checkedFrames,error: checkError}=await admin.from("execution_steps").select("node_id,status,output_payload").eq("job_id",job.id);
+            if(checkError) throw new Error(checkError.message);
+            const checked=(checkedFrames??[]).filter((s:any)=>s.node_id!==node.id);
+            if(checked.length!==20 || checked.some((s:any)=>s.status!=="complete" || s.output_payload?.brand_drop_qa?.pass!==true)) throw new Error("All 20 storyboard frames must pass the brand and composition check before animation.");
+          }
           const referenceModel = getVideoModel(node.prompt_config?.video_model);
           assertVideoReferenceRoute(node.prompt_config, resolvedVideoInputs.length,
             referenceModel.family === "seedance" && !!referenceModel.supportsMultiReference,
