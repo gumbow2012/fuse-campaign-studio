@@ -35,6 +35,8 @@ import { hatFilmCorrection, hatFilmGateBeforeClip, loadQa } from "./hat-film-qa-
 import { QA_CLAIM_MS } from "./hat-film-qa.ts";
 import { HAT_FILM_ASSEMBLY_KEY, emptyAssembly } from "./hat-film-assembly.ts";
 import { HAT_FILM_CONTEXT_KEY } from "./hat-film-recipe.ts";
+import { BRAND_DROP_IDS, BRAND_DROP_RECIPE, brandDropContextForJob } from "./brand-drop.ts";
+import { probeMp4 as probeBrandDropMp4 } from "./mp4-source-audio-finish.ts";
 import { buildIdentityLockedPrompt } from "./identity-lock.ts";
 import {
   CAST_RUNTIME_KEY,
@@ -103,6 +105,7 @@ async function runSeedanceMultiReference(admin: AdminClient, args: {
     resolution,
     aspectRatio,
     generateAudio,
+    highQuality: node.prompt_config?.recipe === BRAND_DROP_RECIPE,
     webhookUrl: `${Deno.env.get("SUPABASE_URL")}/functions/v1/fal-webhook?jobId=${encodeURIComponent(args.jobId)}&stepId=${encodeURIComponent(step.id)}`,
   });
 
@@ -656,6 +659,15 @@ export async function uploadRemoteAsset(admin: AdminClient, args: {
   let contentType = response.headers.get("content-type") ??
     (args.kind === "video" ? "video/mp4" : "image/png");
   let bytes = new Uint8Array(await response.arrayBuffer());
+  if (args.kind === "video" && args.finish?.nodeId === BRAND_DROP_IDS.film) {
+    const probe = probeBrandDropMp4(bytes);
+    if (probe.width !== 1080 || probe.height !== 1920 || Math.abs(probe.duration_ms - 30000) > 250 || !probe.has_audio || Math.abs(probe.audio_duration_ms - probe.duration_ms) > 250) {
+      const message = "Brand Drop output did not pass the 1080p, 30-second native-audio check.";
+      await admin.from("execution_steps").update({ status: "failed", error_log: message, completed_at: new Date().toISOString(), output_payload: { sourceUrl: args.sourceUrl, probe } }).eq("id", args.stepId);
+      await finalizeJobIfTerminal(admin, args.jobId);
+      throw new Error(message);
+    }
+  }
   let finishing: SourceEditFinishing | null = null;
   if (gated) {
     const result = await applySourceEditFinishing(admin, {
@@ -1341,6 +1353,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
   const jobInputs = (job.input_payload ?? {}) as Record<string, string>;
   // Hat Brand Film (opt-in by node metadata): one immutable compiled context per run.
   const hatFilm = await ensureHatFilmContext(admin, job as any, nodes as any);
+  const brandDrop = brandDropContextForJob(job as any, nodes as any);
 
   /**
    * FT10 — cast is OFF unless the run persisted a cast runtime. Legacy jobs skip
@@ -1667,7 +1680,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
         }
       } else if (node.node_type === "video_gen") {
         try {
-          const prompt = hatFilmPrompt(hatFilm, node as any) ??
+          const prompt = brandDrop?.prompt ?? hatFilmPrompt(hatFilm, node as any) ??
             lockPrompt(fillInputPlaceholders(resolveNodePrompt(node, promptEdgesByTarget.get(node.id) ?? [], nodeMap), jobInputs, nodeMap as any));
           const initImageUrl = params.get("init_image")?.url ??
             params.get("start_frame_image")?.url ??
@@ -1737,7 +1750,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           }
 
           // Keep media types separate at the provider boundary.
-          const resolvedImageInputs = orderedParamEntries
+          const resolvedImageInputs = brandDrop?.imageUrls ?? orderedParamEntries
             .filter(([, value]) => value.type === "image")
             .map(([, value]) => value.url)
             .filter(Boolean);
