@@ -405,7 +405,20 @@ async function startGeneration(
   const kind = input.kind === "video" ? "video" : "image";
   const prompt = String(input.prompt ?? "").trim();
   const referenceUrls = collectImageUrls(input);
-  const startImageUrl = String(input.startImageUrl ?? referenceUrls[0] ?? "").trim();
+  const endFrameUrl = String(input.endImageUrl ?? "").trim() || undefined;
+  const anchoredSeedance25 = kind === "video" && getVideoModel(input.model).key === "seedance-2.5" && Boolean(endFrameUrl);
+  // An explicit Seedance end image must never become its implicit starting frame.
+  const startReferences = anchoredSeedance25
+    ? collectImageUrls({ ...input, endImageUrl: undefined })
+    : referenceUrls;
+  const startImageUrl = String(input.startImageUrl ?? "").trim() || startReferences[0] || "";
+
+  if (anchoredSeedance25) {
+    if (!startImageUrl) throw new Error("Seedance 2.5 end-frame generation requires a starting image");
+    if (referenceUrls.some((url) => url !== startImageUrl && url !== endFrameUrl)) {
+      throw new Error("Seedance 2.5 start/end-frame generation accepts only the starting and ending images; remove other references");
+    }
+  }
 
   // References are optional: a prompt alone drives text-to-image / text-to-video.
   if (!prompt) throw new Error("Add a prompt before generating");
@@ -531,16 +544,15 @@ async function startGeneration(
       : videoModel.aspectRatios
       ? (aspect && videoModel.aspectRatios.includes(aspect) ? aspect : VERTICAL_VIDEO_ASPECT_RATIO)
       : null;
-    const endFrameUrl = input.endImageUrl ? String(input.endImageUrl).trim() : undefined;
-
     const textToVideo = !startImageUrl;
     /**
      * Multi-reference Seedance must go to the reference-to-video endpoint —
      * the image-to-video endpoint only accepts a single image_url, so REF 2..N
      * were silently dropped. Reference order is preserved as given.
+     * Explicit Seedance 2.5 start/end anchors instead use image-to-video.
      */
     const multiReference =
-      !textToVideo && videoModel.supportsMultiReference === true && referenceUrls.length >= 2;
+      !textToVideo && !anchoredSeedance25 && videoModel.supportsMultiReference === true && referenceUrls.length >= 2;
 
     let endpointId = textToVideo
       ? textToVideoEndpoint(videoModel.endpointId)

@@ -62,6 +62,7 @@ const DESTINATIONS: NavDestination[] = [
 /* Builder-only creative tools (routes are gated by BuilderRoute). */
 const TOOL_LINKS: Array<{ label: string; to: string; icon: typeof ImageIcon; featureKey?: FeatureKey }> = [
   { label: "Image Studio", to: "/app/lab/studio", icon: ImageIcon },
+  { label: "Batch Studio", to: "/app/lab/batch", icon: ImageIcon },
   { label: "Cinema Studio", to: "/app/lab/cinema", icon: Clapperboard, featureKey: "cinema_studio" },
   { label: "Outfit Swap", to: "/app/lab/outfit-swap", icon: Shirt },
   { label: "Jewelry Swap", to: "/app/lab/jewelry-swap", icon: Gem },

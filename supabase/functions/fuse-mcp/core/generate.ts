@@ -63,6 +63,36 @@ export async function startStandaloneGeneration(admin: Admin, auth: AuthContext,
   };
 }
 
+/** Only canonical anchors owned by this caller may participate in exact batch recovery. */
+function ownedCanonicalFrame(value: unknown, userId: string | null): string | null {
+  if (!userId || typeof value !== "string" || !value || /[?#\\]/.test(value)) return null;
+  if (value.startsWith(`fuse-assets:${userId}/`)) return value;
+  const base = Deno.env.get("SUPABASE_URL");
+  if (!base) return null;
+  const prefix = `${base.replace(/\/$/, "")}/storage/v1/object/public/fuse-assets/${userId}/`;
+  return value.startsWith(prefix) ? value : null;
+}
+
+function explicitInputSettings(payload: unknown, userId: string | null) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const input = payload as Record<string, unknown>;
+  const start = ownedCanonicalFrame(input.init_image, userId);
+  const end = ownedCanonicalFrame(input.end_frame_image, userId);
+  const duration = Number(input.duration);
+  if (!start || !end || typeof input.video_model !== "string" || !input.video_model ||
+    !Number.isFinite(duration) || duration <= 0 || typeof input.resolution !== "string" ||
+    typeof input.aspect_ratio !== "string" || typeof input.generate_audio !== "boolean") return null;
+  return {
+    model: input.video_model,
+    start_image_url: start,
+    end_image_url: end,
+    duration,
+    resolution: input.resolution,
+    aspect_ratio: input.aspect_ratio,
+    generate_audio: input.generate_audio,
+  };
+}
+
 export async function getStandaloneGenerationStatus(admin: Admin, auth: AuthContext, generationId: string) {
   const body = await callStudio(admin, auth, { action: "status", generationId });
   const gen = body?.generation;
@@ -80,6 +110,8 @@ export async function getStandaloneGenerationStatus(admin: Admin, auth: AuthCont
     preview_url: gen.previewUrl ?? null,
     poster_url: gen.posterUrl ?? null,
     public_failure: gen.publicFailure ?? null,
+    created_at: gen.createdAt ?? null,
+    input_settings: explicitInputSettings(gen.inputPayload, auth.userId),
     next_poll_after_seconds: pending ? 10 : null,
   };
 }
