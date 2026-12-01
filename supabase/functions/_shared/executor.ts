@@ -36,6 +36,7 @@ import { QA_CLAIM_MS } from "./hat-film-qa.ts";
 import { HAT_FILM_ASSEMBLY_KEY, emptyAssembly } from "./hat-film-assembly.ts";
 import { HAT_FILM_CONTEXT_KEY } from "./hat-film-recipe.ts";
 import { BRAND_DROP_IDS, BRAND_DROP_RECIPE, brandDropContextForJob } from "./brand-drop.ts";
+import { brandDropStillPrompt } from "./brand-drop-storyboard.ts";
 import { probeMp4 as probeBrandDropMp4 } from "./mp4-source-audio-finish.ts";
 import { buildIdentityLockedPrompt } from "./identity-lock.ts";
 import {
@@ -85,14 +86,15 @@ async function runSeedanceMultiReference(admin: AdminClient, args: {
   const generateAudio = node.prompt_config?.generate_audio !== false;
 
   // Source-driven reconstruction must keep every approved visual reference.
+  const maxReferenceImages = model.key === "seedance-2.5" ? 30 : SEEDANCE_MAX_REFERENCE_IMAGES;
   const requestedImages = (args.imageUrls ?? []).filter(Boolean);
-  if (args.videoUrls.length && requestedImages.length > SEEDANCE_MAX_REFERENCE_IMAGES) {
-    throw new Error("Choose at most 9 reference images for source-video reconstruction");
+  if (args.videoUrls.length && requestedImages.length > maxReferenceImages) {
+    throw new Error(`Choose at most ${maxReferenceImages} reference images for source-video reconstruction`);
   }
-  const sentImages = requestedImages.slice(0, SEEDANCE_MAX_REFERENCE_IMAGES);
-  const droppedImages = requestedImages.slice(SEEDANCE_MAX_REFERENCE_IMAGES);
+  const sentImages = requestedImages.slice(0, maxReferenceImages);
+  const droppedImages = requestedImages.slice(maxReferenceImages);
   const capNote = droppedImages.length
-    ? `${node.name}: ${requestedImages.length} reference images supplied, but ${model.label} reference-to-video accepts ${SEEDANCE_MAX_REFERENCE_IMAGES}. The last ${droppedImages.length} were not sent.`
+    ? `${node.name}: ${requestedImages.length} reference images supplied, but ${model.label} reference-to-video accepts ${maxReferenceImages}. The last ${droppedImages.length} were not sent.`
     : null;
   if (capNote) console.warn(capNote);
 
@@ -1574,7 +1576,8 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
         try {
           const hatStill = hatFilmPrompt(hatFilm, node as any);
           const hatCorrection = hatStill ? await hatFilmCorrection(admin, job.id, (node as any).prompt_config?.hat_film_shot) : null;
-          const prompt = (hatStill ? (hatCorrection ? `${hatStill} ${hatCorrection}` : hatStill) : null) ??
+          const brandStill = brandDrop ? brandDropStillPrompt(brandDrop, Number(node.prompt_config?.brand_drop_shot)) : null;
+          const prompt = brandStill ?? (hatStill ? (hatCorrection ? `${hatStill} ${hatCorrection}` : hatStill) : null) ??
             lockPrompt(fillInputPlaceholders(resolveNodePrompt(node, promptEdgesByTarget.get(node.id) ?? [], nodeMap), jobInputs, nodeMap as any));
           const referenceAsset = getNodeReferenceAsset(node, assetMap);
           if (referenceAsset?.type === "video" || orderedParamEntries.some(([, value]) => value.type === "video")) {
@@ -1583,7 +1586,8 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           const orderedInputs = orderedParamEntries
             .map(([, value]) => value.url)
             .filter(Boolean);
-          const effectiveInputs = hatFilmStillInputs(hatFilm, node as any, nodes as any, (id) => resolved.get(id)?.url) ??
+          if (brandStill && !orderedInputs[0]) throw new Error("Fixed storyboard reference is missing.");
+          const effectiveInputs = (brandStill && brandDrop ? [orderedInputs[0], ...brandDrop.imageUrls] : null) ?? hatFilmStillInputs(hatFilm, node as any, nodes as any, (id) => resolved.get(id)?.url) ??
             (referenceAsset ? [referenceAsset.url, ...orderedInputs] : orderedInputs);
 
           if (!prompt) {
@@ -1750,13 +1754,14 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           }
 
           // Keep media types separate at the provider boundary.
-          const resolvedImageInputs = brandDrop?.imageUrls ?? orderedParamEntries
+          const resolvedImageInputs = orderedParamEntries
             .filter(([, value]) => value.type === "image")
             .map(([, value]) => value.url)
             .filter(Boolean);
           const resolvedVideoInputs = orderedParamEntries
             .filter(([, value]) => value.type === "video")
             .map(([, value]) => value.url).filter(Boolean);
+          if (brandDrop && resolvedImageInputs.length !== 20) throw new Error("All 20 rebranded storyboard frames must finish before animation.");
           const referenceModel = getVideoModel(node.prompt_config?.video_model);
           assertVideoReferenceRoute(node.prompt_config, resolvedVideoInputs.length,
             referenceModel.family === "seedance" && !!referenceModel.supportsMultiReference,

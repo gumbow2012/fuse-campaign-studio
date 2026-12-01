@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "npm:@google/genai";
+import { brandDropLogoCandidates } from "./brand-drop-storyboard.ts";
 import { extractFromHtml, extractStorefrontProducts, mapShopifyProduct, normalizeTargetUrl } from "./brand-import.ts";
 import { extractFuseAssetPath, resolveExecutionUrls } from "./asset-access.ts";
 import { BRAND_DROP_RECIPE, brandDropInputs, brandDropPrompt, brandFact, type BrandDropContext, type BrandDropNode } from "./brand-drop.ts";
@@ -67,7 +68,7 @@ export async function prepareBrandDrop(admin: Admin, nodes: BrandDropNode[], inp
     }
   } catch { /* Non-Shopify stores use the extracted page products. */ }
   const logos: Array<{ source: string; bytes: Uint8Array; type: string }> = [];
-  for (const url of extracted.logoCandidates.slice(0, 6)) {
+  for (const url of brandDropLogoCandidates(html, base, extracted.logoCandidates).slice(0, 6)) {
     if (logos.length === 3) break;
     try { const asset = await readBrandDropPublicUrl(url); if (supportedImage(asset.type)) logos.push({ source: asset.url, ...asset }); } catch { /* Try the next candidate. */ }
   }

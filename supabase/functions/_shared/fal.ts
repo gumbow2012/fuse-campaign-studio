@@ -700,7 +700,7 @@ export function buildSeedanceReferenceInput(args: {
     throw new Error(`${model.label} does not support multi-reference video`);
   }
 
-  const { images: urls, videos } = validateReferenceUrls(args.imageUrls ?? [], args.videoUrls);
+  const { images: urls, videos } = validateReferenceUrls(args.imageUrls ?? [], args.videoUrls, model.key);
 
   const endpointId = referenceToVideoEndpoint(model.key);
   const duration = String(clampSeedanceDuration(args.duration ?? 5, model));

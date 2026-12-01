@@ -11,4 +11,7 @@ test('whole-film payload preserves duration, native audio and high bitrate witho
   assert.deepEqual(built.input,{prompt:'Film',image_urls:args.imageUrls,video_urls:args.videoUrls,duration:'30',resolution:'1080p',aspect_ratio:'9:16',generate_audio:true,task:'reference',bitrate_mode:'high',codec:'H264'});
   const legacy=buildSeedanceReferenceInput({...args,highQuality:false});
   assert.equal(Object.hasOwn(legacy.input,'bitrate_mode'),false);
+  const images=Array.from({length:20},(_,i)=>`https://owned.test/frame-${i+1}.png`);
+  assert.deepEqual(buildSeedanceReferenceInput({...args,imageUrls:images,videoUrls:[]}).input.image_urls,images);
+  assert.throws(()=>buildSeedanceReferenceInput({...args,modelKey:'seedance-2.0',imageUrls:images,videoUrls:[]}),/at most 9/);
 });

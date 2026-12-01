@@ -8,7 +8,7 @@ registerHooks({resolve(specifier, context, next) {
 globalThis.Deno={env:{get:key=>key==='SUPABASE_URL'?'https://owned.test':'test-key'},resolveDns:async()=>['93.184.216.34']};
 const {prepareBrandDrop,readBrandDropPublicUrl}=await import('../../supabase/functions/_shared/brand-drop-runtime.ts');
 const {buildBrandDropGraph,BRAND_DROP_CONTEXT,brandDropContextForJob}=await import('../../supabase/functions/_shared/brand-drop.ts');
-const graph=buildBrandDropGraph('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa');
+const graph=buildBrandDropGraph(Array(20).fill('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'));
 const own=name=>`https://owned.test/storage/v1/object/public/fuse-assets/user-1/run-inputs/${name}.png`;
 function fixture() {
   globalThis.analysisCalls=[]; globalThis.analysisResult={logoIndex:0,logoConfident:true,productTitles:['CDL Money','CDL Money T-Shirt']};
