@@ -11,8 +11,8 @@ async function invoke<T>(name: string, body: Record<string, unknown>): Promise<T
   const { data, error } = await supabase.functions.invoke(name, { body });
   if (error) {
     const response = (error as { context?: Response }).context;
-    const detail = response ? await response.clone().json().catch(() => null) : null;
-    throw new Error(detail?.error ?? error.message);
+    const detail = response instanceof Response ? await response.clone().json().catch(() => null) : null;
+    throw new Error(detail?.error ?? (name === "brand-drop-setup" ? "Brand Drop setup is unavailable. The backend deployment must finish before this template can run." : error.message));
   }
   if (data?.error) throw new Error(data.error);
   return data as T;
@@ -75,6 +75,6 @@ export default function BrandDropStudio() {
       <p className="mt-3 text-xs text-muted-foreground">Generation continues after you leave. No timeline editing or separate export is required.</p>
     </> : setup ? <div className="mt-8 rounded-2xl border border-border p-6"><h2 className="font-medium">Set up the story once</h2><p className="my-3 text-sm text-muted-foreground">Save the original reference video inside this template. Future runs only need the hat, shirt and website.</p><input aria-label="Template story reference" type="file" accept="video/mp4,video/quicktime" disabled={busy} onChange={e => void configure(e.target.files?.[0])} /></div> : !error ? <Loader2 className="mt-8 animate-spin" /> : null}
     {stage && <p role="status" className="mt-4 text-sm text-cyan-200">{stage}</p>}
-    {error && <div role="alert" className="mt-5 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-sm">{error}<p className="mt-2"><Link to={attempt.current ? `/app/runs/${attempt.current}` : "/app/templates"} className="underline">Check this attempt</Link></p><Button variant="ghost" className="mt-2" onClick={() => { sessionStorage.removeItem("brand-drop-attempt"); attempt.current = null; setError(""); }}>Start a new attempt</Button></div>}
+    {error && <div role="alert" className="mt-5 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-sm">{error}{attempt.current && <><p className="mt-2"><Link to={`/app/runs/${attempt.current}`} className="underline">Check this attempt</Link></p><Button variant="ghost" className="mt-2" onClick={() => { sessionStorage.removeItem("brand-drop-attempt"); attempt.current = null; setError(""); }}>Start a new attempt</Button></>}</div>}
   </main></SiteShell>;
 }
