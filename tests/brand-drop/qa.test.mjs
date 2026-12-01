@@ -13,7 +13,7 @@ const {BRAND_DROP_CONTEXT,BRAND_DROP_RECIPE}=await import('../../supabase/functi
 const {storyboardEditId}=await import('../../supabase/functions/_shared/brand-drop-storyboard.ts');
 function fixture(retries=0){
   globalThis.submissions=[];globalThis.verdict={pass:true,correction:''};
-  const context={recipe:BRAND_DROP_RECIPE,brand:'All The Wealth',website:'https://store.test',hat:'https://cdn.test/hat',shirt:'https://cdn.test/shirt',logo:'https://cdn.test/logo',productNames:['CDL Money'],colors:[]};
+  const context={recipe:BRAND_DROP_RECIPE,brand:'All The Wealth',website:'https://store.test',hat:'https://cdn.test/hat',shirt:'https://cdn.test/shirt',logo:'https://cdn.test/logo',productNames:['CDL Money'],colors:[],imageUrls:['https://cdn.test/hat','https://cdn.test/shirt','https://cdn.test/logo','https://cdn.test/other-side']};
   const step={id:'step',job_id:'job',node_id:storyboardEditId(7),status:'running',provider_request_id:'first',input_payload:{image_urls:['https://cdn.test/source','https://cdn.test/hat','https://cdn.test/shirt','https://cdn.test/logo']},output_payload:{brand_drop_qa_retries:retries,brand_drop_qa_claim:null}};
   const record=structuredClone(step);
   const admin={storage:{from:()=>({})},from(table){

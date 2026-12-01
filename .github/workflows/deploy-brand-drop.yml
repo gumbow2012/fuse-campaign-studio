@@ -5,6 +5,10 @@ on:
     paths:
       - 'supabase/functions/_shared/brand-drop*.ts'
       - 'supabase/functions/brand-drop-setup/**'
+      - 'supabase/functions/_shared/executor.ts'
+      - 'supabase/functions/_shared/fal.ts'
+      - 'supabase/functions/_shared/video-reference.ts'
+      - 'supabase/functions/fal-webhook/**'
       - '.github/workflows/deploy-brand-drop.yml'
   workflow_dispatch:
 permissions:
@@ -24,6 +28,6 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.4.0
-      - run: supabase functions deploy brand-drop-setup start-template-run fal-webhook get-job-status get-job-status-public resume-template-job --remote=ykrrwgkxgidoavtzcumk --use-api --yes
+      - run: supabase functions deploy brand-drop-setup start-template-run fal-webhook get-job-status get-job-status-public resume-template-job list-recent-runs recover-campaign-outputs start-free-video-run run-node fuse-mcp admin-template-audits creator-analytics generate-studio jewelry-swap outfit-swap campaign-director --remote=ykrrwgkxgidoavtzcumk --use-api --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
