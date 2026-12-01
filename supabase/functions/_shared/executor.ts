@@ -1008,6 +1008,8 @@ export async function completeAsyncStep(
     .eq("id", step.id);
 }
 
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
+
 export async function reconcileRunningSteps(admin: AdminClient, jobId: string) {
   const { data: runningSteps, error } = await admin
     .from("execution_steps")
@@ -1023,6 +1025,7 @@ export async function reconcileRunningSteps(admin: AdminClient, jobId: string) {
   let shouldResume = false;
   const { data: jobRow } = await admin.from("execution_jobs").select("input_payload").eq("id", jobId).maybeSingle();
   const isHatFilm = Boolean((jobRow as any)?.input_payload?.[HAT_FILM_CONTEXT_KEY]);
+  const isBrandDrop = Boolean((jobRow as any)?.input_payload?.__brand_drop_context);
   // Hat: a clip waiting on its product check is "running" with no request id on purpose; only a
   // clip stuck past the check claim is treated as interrupted (the gate decides who submits it).
   const interruptedAfterMs = isHatFilm || (jobRow as any)?.input_payload?.__brand_drop_context ? QA_CLAIM_MS : 20_000;
@@ -1031,6 +1034,7 @@ export async function reconcileRunningSteps(admin: AdminClient, jobId: string) {
     isHatFilm && !!step.provider_request_id && await retryHatProviderRefusal(admin, step as any, step.provider_request_id, detail);
 
   for (const rawStep of runningSteps as StepRow[]) {
+    if (isBrandDrop && rawStep.output_payload?.brand_drop_qa_claim && Date.now()-Number(rawStep.output_payload.brand_drop_qa_claimed_at)<180000) continue;
     if (!rawStep.provider_request_id) {
       const startedAt = rawStep.started_at ? new Date(rawStep.started_at).getTime() : null;
       const stalledMs = startedAt ? Date.now() - startedAt : 0;
@@ -1113,6 +1117,15 @@ export async function reconcileRunningSteps(admin: AdminClient, jobId: string) {
         continue;
       }
 
+      if (isBrandDrop && !videoUrl && typeof EdgeRuntime !== "undefined") {
+        const requestId=rawStep.provider_request_id;
+        EdgeRuntime.waitUntil((async()=>{
+          await completeAsyncStep(admin,rawStep,requestId,{outputUrl,kind:"image"});
+          await runGraphJob(admin,jobId);
+        })().catch(error=>console.error("Storyboard background reconciliation failed",error)));
+        // One recovery per poll bounds image memory and keeps status responses fast.
+        break;
+      }
       await completeAsyncStep(admin, rawStep, rawStep.provider_request_id, {
         outputUrl,
         kind: videoUrl ? "video" : "image",

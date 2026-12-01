@@ -40,11 +40,16 @@ test('drift resubmits the original fixed scene with a correction and supersedes 
   assert.deepEqual(f.record.output_payload.superseded_request_ids,['first']);
   assert.equal(globalThis.submissions[0].input.image_urls[0],'https://cdn.test/source');
   assert.match(globalThis.submissions[0].input.prompt,/Remove artwork from the pants/);
+  f.record.output_payload.brand_drop_qa_claim=null;
+  globalThis.verdict={pass:false,correction:'Keep the hat lettering stacked on two lines.'};
+  await checkBrandDropStill(f.admin,structuredClone(f.record),'corrected-request','https://cdn.test/retry-output');
+  assert.match(globalThis.submissions[1].input.prompt,/Remove artwork from the pants/);
+  assert.match(globalThis.submissions[1].input.prompt,/Keep the hat lettering stacked/);
 });
-test('a competing checker cannot resubmit, and repeated drift blocks animation after two corrections',async()=>{
+test('a competing checker cannot resubmit, and repeated drift blocks animation after four corrections',async()=>{
   const f=fixture();f.record.output_payload.brand_drop_qa_claim='other';f.record.output_payload.brand_drop_qa_claimed_at=Date.now();
   assert.equal((await checkBrandDropStill(f.admin,f.step,'first','https://cdn.test/output')).handled,true);assert.equal(globalThis.submissions.length,0);
-  const exhausted=fixture(2);globalThis.verdict={pass:false,correction:'Different character'};
+  const exhausted=fixture(4);globalThis.verdict={pass:false,correction:'Different character'};
   await checkBrandDropStill(exhausted.admin,exhausted.step,'first','https://cdn.test/output');
   assert.equal(exhausted.record.status,'failed');assert.equal(globalThis.submissions.length,0);
   assert.throws(()=>parseBrandDropQa('{"pass":"yes","correction":""}'),/invalid JSON/);

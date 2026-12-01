@@ -50,7 +50,12 @@ export function brandDropLogoCandidates(html: string, base: URL, fallback: strin
 export function brandDropStillPrompt(context: BrandDropContext, index: number) {
   if (!Number.isInteger(index) || index < 1 || index > 20) throw new Error('Invalid storyboard frame.');
   const facts = JSON.stringify({ brand: context.brand, website: new URL(context.website).hostname, products: context.productNames, palette: context.colors });
-  const focus = index === 9 ? 'SIDE embroidery macro: replace the old skull/hardhat patch with actual side artwork from the supplied hat angles, retaining fabric macro scale.'
+  const focus = [4,5,13].includes(index) ? 'EXTREME FACE CLOSEUP: copy the original face, expression, hair and crop exactly. NO hat is visible in this source shot, so do NOT add a hat. The shirt neckline may remain plain where chest artwork is out of frame. Do not zoom out to show merchandise. If there is no visible brand mark in the crop, preserve the source without adding any.'
+    : index === 6 ? 'SHIRT HEM MACRO: preserve the original plain lower shirt fabric, hand and crop. Chest artwork is above the visible area and MUST NOT appear in this image. No new lettering or hat.'
+    : index === 7 ? 'DRESSING SHOT: the man remains BAREHEADED with visible curly hair, wearing the new shirt with its FRONT artwork on the upper chest, blank pants and plain lower shirt hem.'
+    : index === 12 ? 'Keep the original extreme closeup face framing. Replace only the existing visible hat details. Do not zoom out to reveal a full hat or shirt.'
+    : index === 10 ? 'PUTTING ON HAT: replace the old front text with the replacement hat front exactly, including its line breaks and typography. Keep the downward-facing man, hand positions and crop. The upper chest print may appear only in its anatomically correct position.'
+    : index === 9 ? 'SIDE embroidery macro: replace the old skull/hardhat patch with actual side artwork from the supplied hat angles, retaining fabric macro scale.'
     : index === 11 ? 'Keep laptop, hands and perspective. Replace the screen with the new brand storefront: actual logo, supplied product photos, names, website domain and HOLIDAY SALE. Preserve the page layout; use new brand colors.'
     : index === 20 ? 'Keep the end-card composition. Replace the entire emblem with the actual logo, website with the new domain, and headline with HOLIDAY SALE. Sharp readable typography, no invented offer.'
     : index >= 16 ? 'Replace EVERY hat including distant piles and the hand-held hero with copies of the supplied hat. Correct crown, brim, front lettering and side art at each orientation. Preserve pile positions and perspective.'
