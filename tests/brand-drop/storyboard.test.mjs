@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {brandDropLogoCandidates,brandDropStillPrompt,storyboardEditId,storyboardSourceId} from '../../supabase/functions/_shared/brand-drop-storyboard.ts';
+import {brandDropFrameUrls,brandDropLogoCandidates,brandDropStillPrompt,storyboardEditId,storyboardSourceId} from '../../supabase/functions/_shared/brand-drop-storyboard.ts';
 import {buildBrandDropGraph,BRAND_DROP_IDS} from '../../supabase/functions/_shared/brand-drop.ts';
 test('real storefront pattern: late header and tiny favicon prefer full-resolution brand logo',()=>{
   const html='<link rel="icon" href="/tiny.png">'+ ' '.repeat(60000) + '<script type="application/ld+json">{"@type":"Organization","logo":"https://store.test/cdn/shop/files/logo.jpg?height=54&amp;width=104"}</script><header><img class="header-logo" src="/cdn/shop/files/logo.jpg?height=54&amp;width=104"></header>';
@@ -20,5 +20,8 @@ test('all twenty canonical sources have unique edits and ordered full-film refer
     assert.match(prompt,/HOLIDAY SALE only/);
   }
   assert.throws(()=>buildBrandDropGraph(ids.slice(0,19)),/20/);
+  const media=Array.from({length:20},(_,i)=>[`image_${i+1}`,{type:'image',url:`frame-${i+1}`}]);
+  assert.deepEqual(brandDropFrameUrls([['text_context',{type:'image',url:'https://store.test'}],...media.reverse()]),Array.from({length:20},(_,i)=>`frame-${i+1}`));
+  assert.throws(()=>brandDropFrameUrls(media.slice(0,19)),/20/);
 });
 

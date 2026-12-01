@@ -4,6 +4,7 @@ import { HAT_FILM_QA_KEY, supersededRequestIds } from "../_shared/hat-film-qa.ts
 import { HAT_FILM_CONTEXT_KEY } from "../_shared/hat-film-recipe.ts";
 
 import nacl from "npm:tweetnacl";
+import { checkBrandDropStill } from "../_shared/brand-drop-qa.ts";
 
 import { corsHeaders, createAdminClient, errorMessage, json } from "../_shared/supabase-admin.ts";
 import { finalizeJobIfTerminal, retryHatProviderRefusal, runGraphJob, uploadRemoteAsset } from "../_shared/executor.ts";
@@ -160,6 +161,11 @@ Deno.serve(async (req) => {
     const imageUrl = payload?.images?.[0]?.url ?? payload?.image?.url;
     const outputUrl = videoUrl ?? imageUrl;
     if (!outputUrl) throw new Error("Webhook payload had no output URL");
+    if (!videoUrl) {
+      const check = await checkBrandDropStill(admin, step as any, requestId, outputUrl);
+      if (check.handled) { await finalizeJobIfTerminal(admin, step.job_id); return json({ok:true,status:"checking"}); }
+      if (check.payload) step.output_payload = check.payload;
+    }
 
     const falTelemetry = step.provider_model
       ? await getFalRequestTelemetry(step.provider_model, requestId).catch(() => null)

@@ -38,6 +38,13 @@ export default function RunResultsPage() {
     void load().finally(() => setLoading(false));
   }, [load]);
 
+  const active = !!results && ["queued", "running", "video_pending", "preparing"].includes(results.status);
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => void load(), 5000);
+    return () => window.clearInterval(timer);
+  }, [active, load]);
+
   const counts = results?.counts;
   const headline = useMemo(() => {
     if (!counts) return "";
@@ -127,7 +134,7 @@ export default function RunResultsPage() {
         <h1 className="mt-4 font-display text-xl uppercase tracking-[0.1em] text-white">
           Campaign outputs
         </h1>
-        <p className="mt-1 text-sm text-slate-400">{error ?? headline}</p>
+        <p className="mt-1 text-sm text-slate-400">{error ?? (active ? "Creating your campaign… This page updates automatically." : headline)}</p>
 
         {results ? (
           <>
@@ -249,7 +256,7 @@ export default function RunResultsPage() {
             ) : null}
 
 
-            {!results.outputs.length ? (
+            {!results.outputs.length && !active ? (
               <p className="mt-8 text-sm text-slate-400">
                 This campaign didn't finish any outputs. Retrying is free.
               </p>
