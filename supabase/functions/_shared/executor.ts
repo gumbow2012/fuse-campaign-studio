@@ -36,7 +36,8 @@ import { QA_CLAIM_MS } from "./hat-film-qa.ts";
 import { HAT_FILM_ASSEMBLY_KEY, emptyAssembly } from "./hat-film-assembly.ts";
 import { HAT_FILM_CONTEXT_KEY } from "./hat-film-recipe.ts";
 import { BRAND_DROP_IDS, BRAND_DROP_RECIPE, brandDropContextForJob } from "./brand-drop.ts";
-import { brandDropStillPrompt } from "./brand-drop-storyboard.ts";
+import { brandDropStillPrompt, brandDropFrameUrls } from "./brand-drop-storyboard.ts";
+import { checkBrandDropStill } from "./brand-drop-qa.ts";
 import { probeMp4 as probeBrandDropMp4 } from "./mp4-source-audio-finish.ts";
 import { buildIdentityLockedPrompt } from "./identity-lock.ts";
 import {
@@ -953,6 +954,11 @@ export async function completeAsyncStep(
   args: { outputUrl: string; kind: "image" | "video" },
 ) {
   if (!step.job_id) throw new Error("Step job_id is required");
+  if (args.kind === "image") {
+    const check = await checkBrandDropStill(admin, step, requestId, args.outputUrl);
+    if (check.handled) { await finalizeJobIfTerminal(admin, step.job_id); return; }
+    if (check.payload) step.output_payload = check.payload;
+  }
 
   const falTelemetry = step.provider_model
     ? await getFalRequestTelemetry(step.provider_model, requestId).catch(() => null)
@@ -1019,7 +1025,7 @@ export async function reconcileRunningSteps(admin: AdminClient, jobId: string) {
   const isHatFilm = Boolean((jobRow as any)?.input_payload?.[HAT_FILM_CONTEXT_KEY]);
   // Hat: a clip waiting on its product check is "running" with no request id on purpose; only a
   // clip stuck past the check claim is treated as interrupted (the gate decides who submits it).
-  const interruptedAfterMs = isHatFilm ? QA_CLAIM_MS : 20_000;
+  const interruptedAfterMs = isHatFilm || (jobRow as any)?.input_payload?.__brand_drop_context ? QA_CLAIM_MS : 20_000;
   // Hat: a provider refusal seen here (result lookup / failed status) gets the same bounded resubmit.
   const hatRefusal = async (step: StepRow, detail: string) =>
     isHatFilm && !!step.provider_request_id && await retryHatProviderRefusal(admin, step as any, step.provider_request_id, detail);
@@ -1552,6 +1558,12 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           : value;
 
 
+      if (brandDrop) {
+        const {data: claimed, error: claimError} = await admin.from("execution_steps").update({status:"running",started_at:new Date().toISOString()})
+          .eq("id",step.id).eq("status","pending").select("id").maybeSingle();
+        if (claimError) throw new Error(claimError.message);
+        if (!claimed) { step.status = "running"; continue; }
+      }
       const startedAt = step.status === "running" ? step.started_at : new Date().toISOString();
 
       await admin
@@ -1754,7 +1766,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           }
 
           // Keep media types separate at the provider boundary.
-          const resolvedImageInputs = orderedParamEntries
+          const resolvedImageInputs = brandDrop ? brandDropFrameUrls(orderedParamEntries) : orderedParamEntries
             .filter(([, value]) => value.type === "image")
             .map(([, value]) => value.url)
             .filter(Boolean);
