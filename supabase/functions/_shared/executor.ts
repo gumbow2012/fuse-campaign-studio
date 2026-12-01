@@ -1077,6 +1077,10 @@ export async function reconcileRunningSteps(admin: AdminClient, jobId: string) {
 
     const normalizedStatus = String(queueStatus ?? "").toUpperCase();
     if (!normalizedStatus) continue;
+    if(isBrandDrop && rawStep.nodes?.node_type==="video_gen") {
+      await admin.from("execution_steps").update({output_payload:{...(rawStep.output_payload??{}),provider_queue_status:normalizedStatus,provider_checked_at:new Date().toISOString()}})
+        .eq("id",rawStep.id).eq("status","running").eq("provider_request_id",rawStep.provider_request_id);
+    }
     if (
       normalizedStatus.includes("IN_QUEUE") ||
       normalizedStatus.includes("IN_PROGRESS") ||
