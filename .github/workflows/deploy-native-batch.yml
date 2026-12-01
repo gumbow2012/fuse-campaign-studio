@@ -1,0 +1,38 @@
+name: Deploy native Batch generation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-native-batch.yml'
+      - 'supabase/functions/fuse-mcp/**'
+      - 'supabase/functions/generate-studio/**'
+      - 'supabase/functions/_shared/fal.ts'
+      - 'tests/fuse-native-batch/**'
+      - 'tests/fuse-seedance-anchors/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-batch-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify native Batch and Seedance frame contracts
+        run: node --test tests/fuse-native-batch/*.test.mjs tests/fuse-seedance-anchors/*.test.mjs tests/fuse-source-video/contracts.test.mjs
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Deploy the two generation functions
+        run: supabase functions deploy fuse-mcp generate-studio --remote=ykrrwgkxgidoavtzcumk --use-api --yes
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

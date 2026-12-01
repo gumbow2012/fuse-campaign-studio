@@ -68,6 +68,7 @@ const BATCH_ITEMS = () => arr(obj({
   aspect_ratio: str("Optional, e.g. 9:16"),
   reference_image_urls: arr(str("https URL"), "Optional reference/product photos (images)"),
   start_image_url: str("Optional https URL to animate from (videos)"),
+  end_image_url: str("Optional final frame (videos). Seedance 2.5 uses explicit start/end frames; do not add other references."),
   ...imageOptionSchemas(),
   generate_audio: bool("Optional video native audio"),
 }, ["kind", "prompt"]), "The images/videos to generate, one entry each (max 10)");

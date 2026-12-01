@@ -123,6 +123,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
 
     { to: "/admin/templates", label: "Admin Templates", icon: Layers3 },
     { to: "/app/lab/studio", label: "Image Studio", icon: Sparkles },
+    { to: "/app/lab/batch", label: "Batch Studio", icon: Layers3 },
     { to: "/app/lab/cinema", label: "Cinema Studio", icon: Clapperboard, featureKey: "cinema_studio" },
     { to: "/app/lab/madden-media", label: "Madden Media Studio", icon: Film },
     { to: "/app/lab/campaign-director", label: "Campaign Director", icon: Clapperboard },

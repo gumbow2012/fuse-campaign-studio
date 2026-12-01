@@ -481,8 +481,8 @@ export const VIDEO_MODELS: Record<VideoModelKey, VideoModelDefinition> = {
   },  /**
    * LIVE fal OpenAPI schema: bytedance/seedance-2.5/image-to-video
    *   → prompt, image_url, duration "4".."30" (string enum), resolution 480p|720p|1080p,
-   *     aspect_ratio, generate_audio. Also accepts end_image_url, codec,
-   *     bitrate_mode, draft — intentionally unused for now.
+   *     aspect_ratio "auto", generate_audio, and optional end_image_url.
+   *     codec, bitrate_mode and draft remain unused.
    * Fallback $0.473/s = 720p with audio; getFalPricing() still fetches live pricing first.
    */
   "seedance-2.5": {
@@ -580,9 +580,11 @@ export function buildVideoModelInput(
   return {
     prompt: clampVideoPrompt(args.prompt),
     image_url: args.imageUrl,
+    ...(model.key === "seedance-2.5" && args.endFrameUrl ? { end_image_url: args.endFrameUrl } : {}),
     duration,
     resolution,
-    aspect_ratio: aspectRatio,
+    // Seedance 2.5 image-to-video derives the aspect ratio from the opening frame.
+    aspect_ratio: model.key === "seedance-2.5" ? "auto" : aspectRatio,
     generate_audio: args.generateAudio !== false,
   };
 }

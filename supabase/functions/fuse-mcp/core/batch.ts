@@ -41,8 +41,21 @@ export function normalizeItems(raw: unknown): BatchItem[] {
   });
 }
 
-/** Binds a confirmation to the exact list (order, kind, prompt) — same strictness as the single-item flow. */
-const itemsHash = (items: BatchItem[]) => sha256Hex(JSON.stringify(items.map((i) => [i.kind, i.prompt])));
+/** Bind the approved cost, references and settings as well as the item order and prompt. */
+const itemsHash = (items: BatchItem[]) => sha256Hex(JSON.stringify(items.map((i) => ({
+  kind: i.kind,
+  prompt: i.prompt,
+  model: i.model,
+  duration: i.duration,
+  aspect_ratio: i.aspect_ratio,
+  reference_image_urls: i.reference_image_urls,
+  start_image_url: i.start_image_url,
+  end_image_url: i.end_image_url,
+  resolution: i.resolution,
+  quality: i.quality,
+  image_size: i.image_size,
+  generate_audio: i.generate_audio,
+}))));
 
 export async function prepareBatch(admin: Admin, auth: AuthContext, rawItems: unknown) {
   if (!auth.userId) throw new FuseError("AUTH_REQUIRED");
