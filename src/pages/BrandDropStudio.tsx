@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import JSZip from "jszip";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Check, Globe, Loader2, Upload } from "lucide-react";
 import SiteShell from "@/components/mvp/SiteShell";
@@ -42,7 +43,22 @@ export default function BrandDropStudio() {
   const configure = async (file?: File) => {
     if (!file || busy) return;
     setBusy(true); setError(""); setStage("Saving the built-in story reference…");
-    try { const url = await uploadRunInputFile(file); setSetup(await invoke<Setup>("brand-drop-setup", { action: "seed", reference_url: url })); }
+    try {
+      if (file.size > 150 * 1024 * 1024) throw new Error("Use a storyboard ZIP under 150 MB.");
+      const zip = await JSZip.loadAsync(file);
+      const entries = Object.values(zip.files).filter(entry => !entry.dir && /(?:^|\/)(?:0[1-9]|1[0-9]|20)[-_].*\.(png|jpe?g|webp)$/i.test(entry.name)).sort((a,b) => a.name.localeCompare(b.name));
+      if (entries.length !== 20 || entries.some((entry,i) => Number(entry.name.split("/").pop()?.slice(0,2)) !== i + 1)) throw new Error("The ZIP must contain one image for every frame numbered 01 through 20.");
+      const urls: string[] = [];
+      for (const [index,entry] of entries.entries()) {
+        setStage(`Saving fixed frame ${index + 1} of 20…`);
+        const blob = await entry.async("blob");
+        if (blob.size > 12 * 1024 * 1024) throw new Error("Each storyboard frame must be under 12 MB.");
+        const ext = entry.name.split(".").pop()?.toLowerCase();
+        urls.push(await uploadRunInputFile(new File([blob],entry.name.split("/").pop()!,{type:ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg"})));
+      }
+      setStage("Saving the permanent storyboard…");
+      setSetup(await invoke<Setup>("brand-drop-setup", {action:"seed",storyboard_urls:urls}));
+    }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); setStage(""); }
   };
   const generate = async () => {
@@ -64,16 +80,16 @@ export default function BrandDropStudio() {
   return <SiteShell><main className="mx-auto max-w-4xl px-5 py-12">
     <div className="mb-8 flex items-center gap-2 text-xs font-medium uppercase tracking-widest text-cyan-300"><span className="h-2 w-2 rounded-full bg-cyan-300" /> Brand Drop · Seedance 2.5</div>
     <h1 className="font-display text-3xl font-semibold sm:text-4xl">Your brand. The whole film.</h1>
-    <p className="mt-4 max-w-2xl text-muted-foreground">Drop your hat and shirt, add your store link, and generate a complete 30-second Holiday Sale film with synchronized sound. Your logo and matching product images are imported automatically.</p>
+    <p className="mt-4 max-w-2xl text-muted-foreground">Drop your hat and shirt, then add your store link. FUSE imports your brand assets, replaces the merchandise, posters and logos in all 20 fixed storyboard frames, and animates the sequence into a 30-second Holiday Sale film with synchronized sound.</p>
     {setup?.ready ? <>
       <div className="mt-8 grid gap-4 sm:grid-cols-2"><ProductDrop label="Hat" file={hat} onChange={setHat} disabled={busy} /><ProductDrop label="Shirt / top" file={shirt} onChange={setShirt} disabled={busy} /></div>
       <p className="mt-3 text-xs text-muted-foreground">Use clear product photos. A front-and-back shirt image gives the film both sides.</p>
       <label className="mt-8 block text-sm font-medium" htmlFor="brand-drop-site">Website link</label>
       <div className="mt-2 flex items-center gap-3 rounded-xl border border-border bg-card px-4"><Globe className="h-5 w-5 text-muted-foreground" /><input id="brand-drop-site" type="url" value={website} disabled={busy} onChange={e => setWebsite(e.target.value)} placeholder="https://yourbrand.com" className="w-full bg-transparent py-4 outline-none" /></div>
-      <div className="my-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">{["Automatic brand import", "One continuous audio mix", "Full 9:16 video", "Holiday Sale"].map(text => <span key={text} className="flex items-center gap-1"><Check className="h-3 w-3 text-cyan-300" />{text}</span>)}</div>
+      <div className="my-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">{["20 fixed reference frames", "Automatic brand import", "One continuous audio mix", "Full 9:16 video", "Holiday Sale"].map(text => <span key={text} className="flex items-center gap-1"><Check className="h-3 w-3 text-cyan-300" />{text}</span>)}</div>
       <Button size="lg" onClick={generate} disabled={busy || !hat || !shirt || !website.trim()}>{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}{busy ? "Preparing your film…" : "Generate full film"}</Button>
       <p className="mt-3 text-xs text-muted-foreground">Generation continues after you leave. No timeline editing or separate export is required.</p>
-    </> : setup ? <div className="mt-8 rounded-2xl border border-border p-6"><h2 className="font-medium">Set up the story once</h2><p className="my-3 text-sm text-muted-foreground">Save the original reference video inside this template. Future runs only need the hat, shirt and website.</p><input aria-label="Template story reference" type="file" accept="video/mp4,video/quicktime" disabled={busy} onChange={e => void configure(e.target.files?.[0])} /></div> : !error ? <Loader2 className="mt-8 animate-spin" /> : null}
+    </> : setup ? <div className="mt-8 rounded-2xl border border-border p-6"><h2 className="font-medium">Set up the story once</h2><p className="my-3 text-sm text-muted-foreground">Save the ZIP of 20 numbered storyboard frames inside this template. Future runs only need the hat, shirt and website.</p><input aria-label="Template storyboard ZIP" type="file" accept=".zip,application/zip" disabled={busy} onChange={e => void configure(e.target.files?.[0])} /></div> : !error ? <Loader2 className="mt-8 animate-spin" /> : null}
     {stage && <p role="status" className="mt-4 text-sm text-cyan-200">{stage}</p>}
     {error && <div role="alert" className="mt-5 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-sm">{error}{attempt.current && <><p className="mt-2"><Link to={`/app/runs/${attempt.current}`} className="underline">Check this attempt</Link></p><Button variant="ghost" className="mt-2" onClick={() => { sessionStorage.removeItem("brand-drop-attempt"); attempt.current = null; setError(""); }}>Start a new attempt</Button></>}</div>}
   </main></SiteShell>;

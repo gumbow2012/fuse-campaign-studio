@@ -29,12 +29,13 @@ export function referenceMediaType(assetType?: unknown, config?: Record<string, 
     ? "video" : "image";
 }
 
-export function validateReferenceUrls(imageUrls: string[], videoUrls: string[] = []) {
+export function validateReferenceUrls(imageUrls: string[], videoUrls: string[] = [], modelKey = "seedance-2.0") {
   const clean = (urls: string[]) => [...new Set(urls.map((url) => String(url ?? "").trim()).filter(Boolean))];
   const images = clean(imageUrls);
   const videos = clean(videoUrls);
-  if (images.length > 9 || videos.length > 3 || images.length + videos.length > 12) {
-    throw new Error("Seedance supports at most 9 images, 3 videos, and 12 total references");
+  const limits = modelKey === "seedance-2.5" ? {images:30,videos:10,total:50} : {images:9,videos:3,total:12};
+  if (images.length > limits.images || videos.length > limits.videos || images.length + videos.length > limits.total) {
+    throw new Error(`Seedance supports at most ${limits.images} images, ${limits.videos} videos, and ${limits.total} total references`);
   }
   if (!videos.length && images.length < 2) {
     throw new Error("Multi-reference video requires at least two images or one source video");
