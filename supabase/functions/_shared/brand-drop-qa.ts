@@ -57,15 +57,16 @@ export async function checkBrandDropStill(admin:Admin,step:QaStep,requestId:stri
     const retries=Number(previous.brand_drop_qa_retries??0);
     const next={...payload,brand_drop_qa:verdict,brand_drop_qa_retries:retries,brand_drop_qa_claim:null};
     if(verdict.pass) return {handled:false,payload:next};
-    if(retries>=2){
+    if(retries>=4){
       await admin.from("execution_steps").update({status:"failed",completed_at:new Date().toISOString(),error_log:"Frame "+index+" did not preserve the fixed storyboard after automatic corrections: "+verdict.correction,output_payload:next}).eq("id",step.id).eq("provider_request_id",requestId);
       return {handled:true};
     }
-    const retryPayload={...next,brand_drop_qa_retries:retries+1,superseded_request_ids:[...(Array.isArray(previous.superseded_request_ids)?previous.superseded_request_ids:[]),requestId]};
+    const corrections=[...(Array.isArray(previous.brand_drop_corrections)?previous.brand_drop_corrections:[]),verdict.correction].filter((x):x is string=>typeof x==="string");
+    const retryPayload={...next,brand_drop_qa_retries:retries+1,brand_drop_corrections:corrections,superseded_request_ids:[...(Array.isArray(previous.superseded_request_ids)?previous.superseded_request_ids:[]),requestId]};
     const {error:resetError}=await admin.from("execution_steps").update({provider_request_id:null,output_payload:retryPayload}).eq("id",step.id).eq("provider_request_id",requestId).eq("output_payload->>brand_drop_qa_claim",claim);
     if(resetError)throw new Error(resetError.message);
     const signed=await resolveExecutionUrls(admin,inputs as string[]) as string[];
-    const nextRequest=await submitImageJob({prompt:brandDropStillPrompt(context,index)+" CORRECTION REQUIRED: "+verdict.correction+" Edit the original FIRST image directly; no creative reinterpretation.",imageUrls:signed,aspectRatio:"9:16",resolution:"2K",webhookUrl:Deno.env.get("SUPABASE_URL")+"/functions/v1/fal-webhook?jobId="+encodeURIComponent(step.job_id)+"&stepId="+encodeURIComponent(step.id)});
+    const nextRequest=await submitImageJob({prompt:brandDropStillPrompt(context,index)+" ALL REQUIRED CORRECTIONS (retain every one): "+corrections.join(" | ")+" Edit the original FIRST image directly; no creative reinterpretation.",imageUrls:signed,aspectRatio:"9:16",resolution:"2K",webhookUrl:Deno.env.get("SUPABASE_URL")+"/functions/v1/fal-webhook?jobId="+encodeURIComponent(step.job_id)+"&stepId="+encodeURIComponent(step.id)});
     await admin.from("execution_steps").update({provider_request_id:nextRequest,started_at:new Date().toISOString(),output_payload:{...retryPayload,requestId:nextRequest,status:"queued"}}).eq("id",step.id).is("provider_request_id",null);
     return {handled:true};
   }catch(error){
