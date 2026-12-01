@@ -16,6 +16,8 @@ import { PAPARAZZI_VERSION_ID, refundJobCreditsIfNeeded, runGraphJob } from "../
 import { buildTemplateInputPlan } from "../_shared/template-inputs.ts";
 import { compileHatFilmForJob, HatFilmInputError, isHatFilmGraph } from "../_shared/hat-film-runtime.ts";
 import { HAT_FILM_CONTEXT_KEY, missingHatFilmFields } from "../_shared/hat-film-recipe.ts";
+import { BRAND_DROP_CONTEXT, isBrandDropGraph, brandDropInputs } from "../_shared/brand-drop.ts";
+import { prepareBrandDrop } from "../_shared/brand-drop-runtime.ts";
 import {
   avatarIdentityImage,
   CAST_RUNTIME_KEY,
@@ -718,6 +720,11 @@ Deno.serve(async (req) => {
       if (missing.length) return json({ error: "HAT_FILM_INPUTS_INVALID", issues: missing }, 400);
     }
 
+    if (isBrandDropGraph(allVersionNodes as any)) {
+      const supplied = { ...(body.inputs ?? {}), ...Object.fromEntries(Object.keys(body.inputFiles ?? {}).map(k => [k, "upload"])) };
+      brandDropInputs(allVersionNodes as any, supplied);
+    }
+
     const userRoles = user ? await getUserRoles(user.id, admin) : [];
     // Template visibility ("creators" / "admins"): enforced here too, so a hidden template cannot be run by id.
     const templateRow = (version as any).fuse_templates;
@@ -767,9 +774,21 @@ Deno.serve(async (req) => {
     }
 
 
+    const brandDropRequestId = isBrandDropGraph(allVersionNodes as any) ? String((body as any).requestId ?? "") : "";
+    if (brandDropRequestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(brandDropRequestId)) throw new Error("Invalid Brand Drop request ID.");
+    if (brandDropRequestId) {
+      const { data: existing } = await admin.from("execution_jobs").select("id, user_id, status, input_payload").eq("id", brandDropRequestId).maybeSingle();
+      if (existing) {
+        if (existing.user_id !== user?.id) throw new Error("Request ID is already in use.");
+        if (existing.status === "failed") return json({ error: "This attempt failed. Start a new attempt from Brand Drop.", jobId: existing.id }, 409);
+        if (!existing.input_payload?.[BRAND_DROP_CONTEXT]) return json({ error: "Brand import is still preparing. Wait a moment, then check this attempt again." }, 409);
+        return json({ jobId: existing.id, status: existing.status }, 202);
+      }
+    }
     const { data: job, error: jobError } = await admin
       .from("execution_jobs")
       .insert({
+        ...(brandDropRequestId ? { id: brandDropRequestId } : {}),
         user_id: user?.id ?? null,
         template_id: version.template_id,
         version_id: version.id,
@@ -794,7 +813,9 @@ Deno.serve(async (req) => {
     const castPayload = castRuntime ? { ...finalInputs, [CAST_RUNTIME_KEY]: castRuntime } : finalInputs;
     // Hat Brand Film: full validation + immutable compiled snapshot, still before the charge.
     const hatFilmContext = compileHatFilmForJob(allVersionNodes as any, finalInputs as Record<string, unknown>);
-    const basePayload = hatFilmContext ? { ...castPayload, [HAT_FILM_CONTEXT_KEY]: hatFilmContext } : castPayload;
+    const brandDrop = await prepareBrandDrop(admin, allVersionNodes as any, finalInputs, job.id, user?.id ?? "");
+    const recipePayload = brandDrop ? { ...castPayload, [BRAND_DROP_CONTEXT]: brandDrop } : castPayload;
+    const basePayload = hatFilmContext ? { ...recipePayload, [HAT_FILM_CONTEXT_KEY]: hatFilmContext } : recipePayload;
     const { error: inputUpdateError } = await admin
       .from("execution_jobs")
       .update({

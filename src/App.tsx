@@ -59,6 +59,7 @@ import FlowEmbed from "@/pages/FlowEmbed";
 
 import GenerationStudio from "@/pages/GenerationStudio";
 import BatchStudio from "@/pages/BatchStudio";
+import BrandDropStudio from "@/pages/BrandDropStudio";
 import MaddenAIStudio from "@/pages/maddenai/MaddenAIStudio";
 import CinemaStudio from "@/pages/app/cinema/CinemaStudio";
 import CinemaControlLab from "@/pages/app/cinema/CinemaControlLab";
@@ -346,6 +347,7 @@ const App = () => (
             <Route path="/maddenai/create" element={<CustomerRoute><GenerationStudio /></CustomerRoute>} />
             <Route path="/maddenai/outfit-swap" element={<Navigate to="/maddenai/pro" replace />} />
             <Route path="/app/lab/batch" element={<CustomerRoute><BatchStudio /></CustomerRoute>} />
+            <Route path="/app/brand-drop" element={<BuilderRoute><BrandDropStudio /></BuilderRoute>} />
             <Route
               path="/app/lab/studio"
               element={

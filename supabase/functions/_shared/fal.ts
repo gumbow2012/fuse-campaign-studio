@@ -659,6 +659,8 @@ export const SEEDANCE_25_REFERENCE_TO_VIDEO = "bytedance/seedance-2.5/reference-
 export const REFERENCE_VIDEO_RESOLUTIONS_BY_ENDPOINT: Record<string, string[]> = {
   [SEEDANCE_REFERENCE_TO_VIDEO]: ["480p", "720p", "1080p", "4k"],
   [SEEDANCE_FAST_REFERENCE_TO_VIDEO]: ["480p", "720p"],
+  // Verified against fal Seedance 2.5 reference API, 2026-12-01.
+  [SEEDANCE_25_REFERENCE_TO_VIDEO]: ["480p", "720p", "1080p", "4k"],
 };
 
 /** Conservative set valid for BOTH variants (kept for existing callers). */
@@ -691,6 +693,7 @@ export function buildSeedanceReferenceInput(args: {
   resolution?: string | null;
   aspectRatio?: string | null;
   generateAudio?: boolean | null;
+  highQuality?: boolean;
 }) {
   const model = getVideoModel(args.modelKey);
   if (model.family !== "seedance" || !model.supportsMultiReference) {
@@ -726,6 +729,7 @@ export function buildSeedanceReferenceInput(args: {
     resolution,
     aspect_ratio: aspectRatio,
     generate_audio: args.generateAudio !== false,
+    ...(model.key === "seedance-2.5" && args.highQuality ? { task: "reference", bitrate_mode: "high", codec: "H264" } : {}),
   };
 
   return { endpointId, input };
@@ -741,6 +745,7 @@ export async function submitSeedanceReferenceVideoJob(args: {
   resolution?: string | null;
   aspectRatio?: string | null;
   generateAudio?: boolean | null;
+  highQuality?: boolean;
   webhookUrl: string;
 }) {
   const { endpointId, input } = buildSeedanceReferenceInput(args);

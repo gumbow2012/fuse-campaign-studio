@@ -245,3 +245,6 @@ verify_jwt = false
 
 [functions.fill-reference-view]
 verify_jwt = false
+
+[functions.brand-drop-setup]
+verify_jwt = false
