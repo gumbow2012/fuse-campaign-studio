@@ -2,7 +2,7 @@ import {registerHooks} from 'node:module';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 registerHooks({resolve(specifier,context,next){
-  if(specifier==='npm:@google/genai')return{url:'data:text/javascript,export class GoogleGenAI {}',shortCircuit:true};
+  if(specifier==='npm:@google/genai')return{url:'data:text/javascript,export class GoogleGenAI {};export const Type={};',shortCircuit:true};
   return next(specifier,context);
 }});
 const {parseVideoReview}=await import('../../supabase/functions/_shared/brand-drop-video-review.ts');
