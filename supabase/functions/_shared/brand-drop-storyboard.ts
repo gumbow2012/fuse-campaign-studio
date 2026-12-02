@@ -39,9 +39,24 @@ export function brandDropLogoCandidates(html: string, base: URL, fallback: strin
       visit(JSON.parse(tag.replace(/^<script[^>]*>/i, '').replace(/<\/script>$/i, '')));
     } catch { /* Header extraction still works with malformed JSON-LD. */ }
   }
-  for (const tag of html.match(/<img\b[^>]*>/gi) ?? []) {
-    if (!/logo/i.test(tag)) continue;
-    add(tag.match(/\bsrc=["']([^"']+)["']/i)?.[1] ?? tag.match(/\bdata-src=["']([^"']+)["']/i)?.[1]);
+  const images = html.match(/<img\b[^>]*>/gi) ?? [];
+  const attr = (tag: string, name: string) => tag.match(new RegExp("\\s" + name + "=[\"']([^\"']+)[\"']", "i"))?.[1] ?? '';
+  // Semantic logo attributes outrank filenames, which can describe product artwork.
+  for (const tag of images) {
+    if (!/logo/i.test([attr(tag, 'class'), attr(tag, 'id'), attr(tag, 'alt'), attr(tag, 'data-testid')].join(' '))) continue;
+    add(attr(tag, 'data-src') || attr(tag, 'src'));
+  }
+  // Stores with animated/SVG headers often provide a raster version as their icon.
+  // Shopify transforms are removed above so this retrieves the original-size mark.
+  for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
+    if (/(?:^|\s)(?:icon|apple-touch-icon)(?:\s|$)/i.test(attr(tag, 'rel'))) add(attr(tag, 'href'));
+  }
+  for (const tag of images) {
+    const src = attr(tag, 'data-src') || attr(tag, 'src');
+    try {
+      const filename = new URL(src, base).pathname.split('/').pop() ?? '';
+      if (filename.length <= 100 && /(?:^|[_\-.])logo(?:[_\-.]|$)/i.test(filename) && !/product|shirt|tee|hoodie|trousers/i.test(filename)) add(src);
+    } catch { /* Ignore invalid image attributes. */ }
   }
   fallback.forEach(add);
   return candidates.slice(0, 8);

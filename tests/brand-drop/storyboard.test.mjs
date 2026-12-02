@@ -6,6 +6,16 @@ test('real storefront pattern: late header and tiny favicon prefer full-resoluti
   const html='<link rel="icon" href="/tiny.png">'+ ' '.repeat(60000) + '<script type="application/ld+json">{"@type":"Organization","logo":"https://store.test/cdn/shop/files/logo.jpg?height=54&amp;width=104"}</script><header><img class="header-logo" src="/cdn/shop/files/logo.jpg?height=54&amp;width=104"></header>';
   assert.deepEqual(brandDropLogoCandidates(html,new URL('https://store.test'),['https://store.test/tiny.png']),['https://store.test/cdn/shop/files/logo.jpg?width=1200','https://store.test/tiny.png']);
 });
+test('APSTLZ animated header uses full-size static site icon ahead of product artwork',()=>{
+  const html = '<link rel="icon" type="image/png" href="//apstlz.com/cdn/shop/files/Apostolz_Chrome_Logo.png?crop=center&amp;height=32&amp;v=1760679899&amp;width=32">' +
+    '<img src="//apstlz.com/cdn/shop/files/A-ol.gif?height=90&amp;v=1768314290" alt="" class="header-logo__image">' +
+    '<img src="/cdn/shop/files/Change_the_shirt_and_its_centered_APOSTOLZ_logo_framing.png" alt="ARMR TEE" class="resource-card__image">';
+  const candidates=brandDropLogoCandidates(html,new URL('https://apstlz.com/'));
+  assert.deepEqual(candidates,[
+    'https://apstlz.com/cdn/shop/files/A-ol.gif?v=1768314290&width=1200',
+    'https://apstlz.com/cdn/shop/files/Apostolz_Chrome_Logo.png?v=1760679899&width=1200'
+  ]);
+});
 test('all twenty canonical sources have unique edits and ordered full-film references',()=>{
   const ids=Array.from({length:20},(_,i)=>'aaaaaaaa-aaaa-4aaa-aaaa-'+String(i).padStart(12,'0'));
   const graph=buildBrandDropGraph(ids);
