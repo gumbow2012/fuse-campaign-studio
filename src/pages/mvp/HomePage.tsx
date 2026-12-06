@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Clapperboard, Gem, Shirt, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import SiteShell from "@/components/mvp/SiteShell";
+import FirstRunGuide from "@/components/onboarding/FirstRunGuide";
 import PageMeta from "@/components/mvp/PageMeta";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -722,6 +723,11 @@ export default function HomePage() {
         description="Pick creative that's already working, add your brand, and FUSE rebuilds the whole campaign for you. No prompts, no creative calls."
         path="/"
       />
+      {user ? (
+        <div className="container pt-6">
+          <FirstRunGuide generateHref={builderHref(templates.find((template) => template.free_preview_enabled === true)?.id)} />
+        </div>
+      ) : null}
 
       {/* 1 · TEMPLATE-FIRST HERO (PS2 blue) */}
       <section className="relative overflow-hidden border-b border-white/10">

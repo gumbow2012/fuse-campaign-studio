@@ -20,6 +20,7 @@ import {
 
 } from "lucide-react";
 import SiteShell from "@/components/mvp/SiteShell";
+import FirstRunGuide from "@/components/onboarding/FirstRunGuide";
 import PageMeta from "@/components/mvp/PageMeta";
 import BrandActivationBanner from "@/components/brand/BrandActivationBanner";
 import TemplateFitBadge from "@/components/brand/TemplateFitBadge";
@@ -2853,6 +2854,27 @@ export default function TemplateStudioPage() {
       >
       <section className="mx-auto w-full max-w-[1920px] px-3 py-8 sm:px-4 md:py-10 lg:px-5">
         <PlanActivationNotice />
+        {user ? (
+          <FirstRunGuide
+            priorRunCount={recentRuns.length || (jobId || freeRunJobId || openedHistoricalRun || result ? 1 : undefined)}
+            historyPending={recentRunsQuery.isPending && !recentRunsQuery.isError}
+            templateSelected={Boolean(selectedTemplate)}
+            photoAdded={inputFields.some((field) => field.type === "image" && isFieldFilled(field))}
+            uploadHref={selectedTemplate ? `/app/templates?template=${encodeURIComponent(selectedTemplate.id)}` : "/app/templates"}
+            generateHref={(() => {
+              const freeTemplate = templates.find((template) => template.free_preview_enabled === true);
+              return freeTemplate ? `/app/templates?template=${encodeURIComponent(freeTemplate.id)}` : "/app/templates";
+            })()}
+            onOpenUploads={selectedTemplate ? () => {
+              setInlineBuilderOpen(true);
+              window.requestAnimationFrame(() => (isCompactLayout ? inlineBuilderRef.current : runnerSectionRef.current)?.scrollIntoView({ block: "center" }));
+            } : undefined}
+            onOpenGenerate={selectedTemplate?.free_preview_enabled ? () => {
+              setInlineBuilderOpen(true);
+              window.requestAnimationFrame(() => (isCompactLayout ? inlineBuilderRef.current : runnerSectionRef.current)?.scrollIntoView({ block: "center" }));
+            } : undefined}
+          />
+        ) : null}
 
         {/* RETENTION P5 — light personalized greeting anchoring the logged-in home. */}
         {user && !hasActiveCampaignWorkspace ? (
