@@ -1,5 +1,6 @@
 import { CreditCost } from "@/components/credits/CreditCost";
 import { useCreditAction } from "@/hooks/useCreditAction";
+import { StudioSettingPill } from "@/components/studio/StudioSettingPill";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readStudioGalleryCache, writeStudioGalleryCache } from "@/lib/studioGalleryCache";
 import {
@@ -958,6 +959,14 @@ export default function GenerationStudio() {
   /** Selected movement fragment (video only, empty for "None"). */
   const cameraMovement = isVideo ? getCameraMovementPreset(cameraMovementId) : undefined;
   const movementFragment = cameraMovement?.promptFragment?.trim() ?? "";
+
+  /** Pill click: scroll to the real control and focus its first button. */
+  const focusSetting = (id: string) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.querySelector<HTMLElement>("button, [role=radio], input")?.focus({ preventScroll: true });
+  };
 
 
   /** Live dollar + credit estimate; updates with model, duration and quality. */
@@ -1948,7 +1957,7 @@ export default function GenerationStudio() {
             className="space-y-6 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:pr-1"
           >
             {/* Engine selector */}
-            <FusePanel>
+            <FusePanel id="studio-setting-model">
               <SectionTitle>ENGINE</SectionTitle>
               <Popover open={modelOpen} onOpenChange={setModelOpen}>
                 <PopoverTrigger asChild>
@@ -2182,6 +2191,36 @@ export default function GenerationStudio() {
             )}
 
 
+            {/* Auto pills — alternate surface over the same settings below. */}
+            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Settings">
+              <StudioSettingPill
+                label="Model"
+                value={modelKey === "nano-banana-pro" ? null : model.label}
+                onClick={() => { focusSetting("studio-setting-model"); setModelOpen(true); }}
+              />
+              {isVideo || model.supportsAspectRatio ? (
+                <StudioSettingPill
+                  label="Format"
+                  value={aspectRatio === "auto" ? null : aspectRatio}
+                  onClick={() => focusSetting("studio-setting-format")}
+                />
+              ) : null}
+              {model.resolutions.length ? (
+                <StudioSettingPill
+                  label={(model.paramLabel ?? "Quality").toLowerCase().replace(/^./, (c) => c.toUpperCase())}
+                  value={quality === (model.resolutions.includes("2K") ? "2K" : model.resolutions[0]) ? null : quality.toUpperCase()}
+                  onClick={() => focusSetting("studio-setting-quality")}
+                />
+              ) : null}
+              {isVideo ? (
+                <StudioSettingPill
+                  label="Camera"
+                  value={cameraMovementId === DEFAULT_CAMERA_MOVEMENT_ID ? null : cameraMovement?.name ?? null}
+                  onClick={() => focusSetting("studio-setting-camera")}
+                />
+              ) : null}
+            </div>
+
             {/* Creative direction */}
             <FusePanel>
               <SectionTitle>{isVideo ? "VIDEO DIRECTION" : "CREATIVE DIRECTION"}</SectionTitle>
@@ -2251,7 +2290,7 @@ export default function GenerationStudio() {
             {/* Format + quality */}
             <FusePanel className="space-y-6">
               {isVideo || model.supportsAspectRatio ? (
-              <div>
+              <div id="studio-setting-format">
                 <SectionTitle>FORMAT</SectionTitle>
                 <SegmentedControl
                   ariaLabel="Format"
@@ -2314,7 +2353,7 @@ export default function GenerationStudio() {
               </div>
               ) : null}
 
-              <div>
+              <div id="studio-setting-quality">
                 <SectionTitle>{model.paramLabel ?? "QUALITY"}</SectionTitle>
                 {model.resolutions.length ? (
                   <SegmentedControl
@@ -2366,7 +2405,7 @@ export default function GenerationStudio() {
                   Placeholder chips for now: per-preset preview clips are a
                   separate (paid) generation batch to be added later. */}
               {isVideo ? (
-                <div>
+                <div id="studio-setting-camera">
                   <SectionTitle hint={cameraMovement && movementFragment ? cameraMovement.name.toUpperCase() : "OPTIONAL"}>
                     CAMERA MOVEMENT
                   </SectionTitle>
