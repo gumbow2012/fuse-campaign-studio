@@ -1,3 +1,4 @@
+import { CreditCost } from "@/components/credits/CreditCost";
 /**
  * INLINE CAMPAIGN RUN PANEL — the whole run flow inside the product page.
  *
@@ -383,7 +384,7 @@ export default function InlineCampaignRunPanel({
     }
     if (shortOnCredits) {
       track("template_unlock_click", { template_id: templateId, surface: "product_page" });
-      setPaywallOpen(true);
+      navigate("/credits");
       return;
     }
     void runNow();
@@ -420,7 +421,7 @@ export default function InlineCampaignRunPanel({
       ? "Sign up to generate"
       : "Sign in to generate"
     : shortOnCredits
-      ? "Add credits"
+      ? "Need"
       : submitting
         ? "Starting"
         : freeRunAvailable
@@ -635,6 +636,7 @@ export default function InlineCampaignRunPanel({
                 <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
               ) : null}
               {buttonLabel}
+              {creditCost != null ? <CreditCost amount={privileged || freeRunAvailable ? 0 : creditCost} insufficient={shortOnCredits} /> : null}
               {!submitting && !generateDisabled ? (
                 <ArrowRight className="h-4 w-4" aria-hidden />
               ) : null}

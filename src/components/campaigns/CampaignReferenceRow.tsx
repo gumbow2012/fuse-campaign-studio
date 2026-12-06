@@ -11,6 +11,9 @@ import { AlertCircle, Check, ImagePlus, Loader2, Sparkles } from "lucide-react";
 import { runUploadChecks } from "@/lib/uploadChecks";
 import { categoryArtwork, type CampaignField } from "@/lib/campaignFields";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 
 interface Props {
   field: CampaignField;
@@ -39,6 +42,7 @@ export default function CampaignReferenceRow({
   showRequirement = false,
   fill,
 }: Props) {
+  const creditAction = useCreditAction();
   const inputRef = useRef<HTMLInputElement>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,22 +178,22 @@ export default function CampaignReferenceRow({
                   </>
                 ) : (
                   <>
-                    <button
+                    <Button
                       type="button"
                       disabled={!!fill.blocked}
                       title={fill.blocked ?? undefined}
-                      onClick={async () => {
+                      onClick={() => creditAction.commit(fill.credits, async () => {
                         setFillState("working");
                         try {
                           setFillState({ url: await fill.generate() });
                         } catch (fillError) {
                           setFillState({ error: fillError instanceof Error ? fillError.message : "The view could not be made." });
                         }
-                      }}
+                      })}
                       className="flex min-h-[36px] items-center gap-1.5 rounded-full border border-primary/40 px-3 text-[13px] font-medium text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <Sparkles className="h-3.5 w-3.5" aria-hidden /> Generate from your hat · {fill.credits} credits
-                    </button>
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden /> {creditAction.insufficient(fill.credits) ? "Need" : "Generate from your hat"} <CreditCost amount={fill.credits} insufficient={creditAction.insufficient(fill.credits)} />
+                    </Button>
                     {fill.blocked ? <span className="text-[12px] text-muted-foreground">{fill.blocked}</span> : null}
                     {typeof fillState === "object" && "error" in fillState ? (
                       <span className="text-[12px] text-[hsl(var(--status-negative))]">{fillState.error}</span>

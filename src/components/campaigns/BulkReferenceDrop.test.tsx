@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+const creditState = vi.hoisted(() => ({ balance: 4, navigate: vi.fn() }));
+vi.mock("react-router-dom", () => ({ useNavigate: () => creditState.navigate }));
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ profile: { credits_balance: creditState.balance } }) }));
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import BulkReferenceDrop from "@/components/campaigns/BulkReferenceDrop";
 import type { CampaignField } from "@/lib/campaignFields";
@@ -29,6 +32,15 @@ describe("drop all photos at once", () => {
 import CampaignReferenceRow from "@/components/campaigns/CampaignReferenceRow";
 
 describe("AI fill on an empty view row", () => {
+  beforeEach(() => { creditState.balance = 4; creditState.navigate.mockClear(); });
+  it("routes a balance of 3 to top-up instead of generating the 4-credit view", () => {
+    creditState.balance = 3;
+    const generate = vi.fn();
+    render(<CampaignReferenceRow field={field("back", "Back")} file={null} onFileChange={vi.fn()} onClear={vi.fn()} fill={{ credits: 4, blocked: null, generate, use: vi.fn() }} />);
+    fireEvent.click(screen.getByRole("button", { name: /Need/ }));
+    expect(generate).not.toHaveBeenCalled();
+    expect(creditState.navigate).toHaveBeenCalledWith("/credits");
+  });
   it("shows the generated view for approval and only uses it on 'Use it'", async () => {
     const use = vi.fn();
     const generate = vi.fn(async () => "https://cdn.test/back.png");
@@ -41,7 +53,7 @@ describe("AI fill on an empty view row", () => {
         fill={{ credits: 4, blocked: null, generate, use }}
       />,
     );
-    fireEvent.click(screen.getByText(/Generate from your hat · 4 credits/));
+    fireEvent.click(screen.getByRole("button", { name: /Generate from your hat/ }));
     expect(await screen.findByText(/AI-made from your photos \(4 credits used\)/)).toBeTruthy();
     expect(use).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Use it"));
@@ -52,7 +64,7 @@ describe("AI fill on an empty view row", () => {
     render(
       <CampaignReferenceRow field={field("back", "Back")} file={null} onFileChange={vi.fn()} onClear={vi.fn()} fill={{ credits: 4, blocked: "Sign in to generate it.", generate: vi.fn(), use: vi.fn() }} />,
     );
-    expect((screen.getByText(/Generate from your hat/).closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Generate from your hat/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Sign in to generate it.")).toBeTruthy();
   });
 });

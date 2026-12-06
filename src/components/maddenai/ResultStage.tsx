@@ -15,6 +15,10 @@ import {
   type GrainPresetId,
 } from "@/services/editorAdjustments";
 import { campaignExport, type ExportStatus } from "@/services/videoExport/exportClient";
+import { Button } from "@/components/ui/button";
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
+import { useAuth } from "@/contexts/AuthContext";
 
 /**
  * MADDEN AI result screen: a PSP-style handheld player (no CRT over the
@@ -109,6 +113,10 @@ export default function ResultStage({
   frameCredits: number;
   rerenderDisabled: boolean;
 }) {
+  const { isAdmin } = useAuth();
+  const creditAction = useCreditAction();
+  const videoCost = isAdmin ? 0 : rerenderCredits;
+  const frameCost = isAdmin ? 0 : frameCredits;
   const video = useRef<HTMLVideoElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(true);
@@ -322,15 +330,15 @@ export default function ResultStage({
                             {f.live ? <Loader2 size={14} className="animate-spin text-sky-200" /> : f.styled ? <img src={f.styled} alt="Styled frame" className="h-full w-full object-cover" /> : <span className="text-[10px] text-sky-100/50">{f.failed ? "Failed" : "—"}</span>}
                           </div>
                         </div>
-                        <button type="button" disabled={f.live} onClick={() => onRedoFrame(f.index)} className={`${ps2Ghost} mt-2 w-full px-2 py-1.5 text-[10px]`}>
-                          <RefreshCw size={12} /> Redo
-                        </button>
+                        <Button type="button" disabled={f.live} onClick={() => creditAction.commit(frameCost, () => onRedoFrame(f.index))} className={`${ps2Ghost} mt-2 w-full px-2 py-1.5 text-[10px]`}>
+                          <RefreshCw size={12} /> {creditAction.insufficient(frameCost) ? "Need" : "Redo"} <CreditCost amount={frameCost} insufficient={creditAction.insufficient(frameCost)} />
+                        </Button>
                       </div>
                     ))}
                   </div>
-                  <button type="button" disabled={rerenderDisabled} onClick={onRerender} className={`${ps2Button} mt-4 w-full`}>
-                    <Ps2Glyph /> Re-render video · ≈ {rerenderCredits} credits
-                  </button>
+                  <Button type="button" disabled={rerenderDisabled && !creditAction.insufficient(videoCost)} onClick={() => creditAction.commit(videoCost, onRerender)} className={`${ps2Button} mt-4 w-full`}>
+                    <Ps2Glyph /> {creditAction.insufficient(videoCost) ? "Need" : "Re-render video"} <CreditCost amount={videoCost} insufficient={creditAction.insufficient(videoCost)} />
+                  </Button>
                 </>
               ) : (
                 <p className="text-sm text-sky-100/60">The clip breakdown is available for videos you make in this session. Trim, look and export work on any video.</p>

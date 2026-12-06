@@ -1,3 +1,5 @@
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readStudioGalleryCache, writeStudioGalleryCache } from "@/lib/studioGalleryCache";
 import {
@@ -1076,6 +1078,8 @@ export default function GenerationStudio() {
    * gallery state (the lightbox still fetches them via action:"detail").
    */
   const { user, hasAppAccess } = useAuth();
+  const creditAction = useCreditAction();
+  const buttonCredits = hasAppAccess ? 0 : estimatedCredits;
   /** Admin/dev — the only viewers of raw provider diagnostics. */
   const isPrivilegedUser = hasAppAccess;
 
@@ -2428,12 +2432,13 @@ export default function GenerationStudio() {
             {/* Generate */}
             <div className="space-y-3">
               <Button
-                onClick={handleGenerate}
+                onClick={() => creditAction.commit(buttonCredits, handleGenerate)}
                 disabled={!prompt.trim()}
                 className="h-auto w-full rounded-xl bg-[hsl(var(--electric-blue))] py-5 font-display text-[16px] font-bold tracking-[0.06em] text-[hsl(var(--primary-foreground))] shadow-[0_0_36px_-12px_hsl(var(--electric-blue))] transition-all duration-200 hover:-translate-y-[1px] hover:bg-[hsl(var(--electric-cyan))] disabled:translate-y-0 disabled:opacity-40 disabled:shadow-none"
               >
                 <Sparkles size={18} className="mr-2" />
-                {isVideo ? "GENERATE VIDEO" : "GENERATE"}
+                {creditAction.insufficient(buttonCredits) ? "Need" : isVideo ? "GENERATE VIDEO" : "GENERATE"}
+                <CreditCost amount={buttonCredits} insufficient={creditAction.insufficient(buttonCredits)} />
               </Button>
               <div className="flex items-center justify-between text-[13px]">
                 <span className="text-[hsl(var(--electric-cyan))]">

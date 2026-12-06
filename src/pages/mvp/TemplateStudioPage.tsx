@@ -1,3 +1,5 @@
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -2735,6 +2737,8 @@ export default function TemplateStudioPage() {
   const missingAssetCount = Math.max(1, totalGroupCount - readyGroupCount);
   const missingAssetLabel = `Add ${missingAssetCount} more asset${missingAssetCount === 1 ? "" : "s"}`;
   /** Contextual builder CTA: unlock (locked) → add assets (incomplete) → run. */
+  const creditAction = useCreditAction();
+  const buttonCredits = isPrivilegedUser || freeModeActive ? 0 : creditsRequired;
   const inlineGenerateLabel = freeModeActive
     ? submitting || isRunning
       ? "Generating your free video..."
@@ -2758,7 +2762,7 @@ export default function TemplateStudioPage() {
               ? "Generating..."
               : isPrivilegedUser
                 ? "Run template →"
-                : `Run template → ${creditsRequired} credits`;
+                : "Generate";
 
 
   const inlineBuilderNode =
@@ -2786,9 +2790,9 @@ export default function TemplateStudioPage() {
           isRunning ||
           ((freeModeActive || !entitlementLocked) && !requiredInputsAreReady)
         }
-        generateLabel={inlineGenerateLabel}
+        generateLabel={<>{blockedByCredits && !freeModeActive ? "Need" : inlineGenerateLabel} <CreditCost amount={buttonCredits} insufficient={blockedByCredits && !freeModeActive} /></>}
         onGenerate={() =>
-          freeModeActive ? void handleFreeRun() : entitlementLocked ? openUnlockCheckout() : void handleRun()
+          freeModeActive ? void handleFreeRun() : blockedByCredits ? creditAction.commit(buttonCredits, () => void handleRun()) : entitlementLocked ? openUnlockCheckout() : creditAction.commit(buttonCredits, () => void handleRun())
         }
 
         onClose={() => setInlineBuilderOpen(false)}
@@ -3590,9 +3594,11 @@ export default function TemplateStudioPage() {
                         onClick={() =>
                           freeModeActive
                             ? void handleFreeRun()
+                            : blockedByCredits
+                              ? creditAction.commit(buttonCredits, () => void handleRun())
                             : entitlementLocked
                               ? openUnlockCheckout()
-                              : void handleRun()
+                              : creditAction.commit(buttonCredits, () => void handleRun())
                         }
                         disabled={
                           submitting ||
@@ -3601,7 +3607,8 @@ export default function TemplateStudioPage() {
                         }
                         className="min-w-[200px] rounded-full bg-cyan-300 font-display text-[12px] font-semibold uppercase tracking-[0.14em] text-slate-950 hover:bg-cyan-200"
                       >
-                        {inlineGenerateLabel}
+                        {blockedByCredits && !freeModeActive ? "Need" : inlineGenerateLabel}
+                        <CreditCost amount={buttonCredits} insufficient={blockedByCredits && !freeModeActive} />
                       </Button>
 
                     </div>
@@ -3813,11 +3820,12 @@ export default function TemplateStudioPage() {
                 Clear
               </Button>
               <Button
-                onClick={() => void requestBatchRun()}
+                onClick={() => creditAction.commit(isPrivilegedUser ? 0 : batchCredits, () => void requestBatchRun())}
                 disabled={batchRunning}
                 className="rounded-full bg-cyan-300 text-slate-950 hover:bg-cyan-200"
               >
-                {batchRunning ? "Queueing..." : "Run selected"}
+                {creditAction.insufficient(isPrivilegedUser ? 0 : batchCredits) ? "Need" : batchRunning ? "Queueing..." : "Generate selected"}
+                <CreditCost amount={isPrivilegedUser ? 0 : batchCredits} insufficient={creditAction.insufficient(isPrivilegedUser ? 0 : batchCredits)} />
               </Button>
             </div>
           </div>

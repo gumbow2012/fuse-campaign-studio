@@ -1,3 +1,4 @@
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import TemplateInputCard from "@/components/templates/TemplateInputCard";

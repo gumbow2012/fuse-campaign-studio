@@ -1,3 +1,5 @@
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, Copy, EyeOff, Film, GitBranch, HelpCircle, Image as ImageIcon, Loader2, Maximize2, Minus, ImageDown, Layers, Move, Play, Plus, RefreshCw, Save, Search, Trash2, Type, Upload, X } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -606,6 +608,7 @@ function defaultPosition(laneIndex: number, nodeIndex: number): Point {
 
 const TemplateCanvas = () => {
   const { session, hasAppAccess, isCreator, canUseBuilder, user, profile } = useAuth();
+  const creditAction = useCreditAction();
   const canPublishTemplates = hasAppAccess;
   /** Presentation switch only — every action stays server-authorized. */
   const isCreatorOnly = isCreator && !hasAppAccess;
@@ -2984,7 +2987,7 @@ const TemplateCanvas = () => {
               size="sm"
               className="rounded-full"
               disabled={!detail || startingRun}
-              onClick={() => {
+              onClick={() => creditAction.commit(hasAppAccess ? 0 : estimatedTestCredits, () => {
                 setShowSettingsPanel(true);
                 setShowRunnerPanel(true);
                 if (isCreatorOnly) {
@@ -2993,10 +2996,11 @@ const TemplateCanvas = () => {
                   return;
                 }
                 void handleRun();
-              }}
+              })}
             >
               {startingRun ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-              {isCreatorOnly ? "Test" : "Test run"}
+              {creditAction.insufficient(hasAppAccess ? 0 : estimatedTestCredits) ? "Need" : isCreatorOnly ? "Test" : "Test run"}
+              <CreditCost amount={hasAppAccess ? 0 : estimatedTestCredits} insufficient={creditAction.insufficient(hasAppAccess ? 0 : estimatedTestCredits)} />
             </Button>
           </div>
         </div>
@@ -4270,9 +4274,10 @@ const TemplateCanvas = () => {
                     )}
                   </div>
                 ) : null}
-                <Button type="button" className="w-full" onClick={() => void handleRun()} disabled={startingRun}>
+                <Button type="button" className="w-full" onClick={() => creditAction.commit(hasAppAccess ? 0 : estimatedTestCredits, () => void handleRun())} disabled={startingRun}>
                   {startingRun ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Film className="mr-2 h-4 w-4" />}
-                  Run From Canvas
+                  {creditAction.insufficient(hasAppAccess ? 0 : estimatedTestCredits) ? "Need" : "Generate From Canvas"}
+                  <CreditCost amount={hasAppAccess ? 0 : estimatedTestCredits} insufficient={creditAction.insufficient(hasAppAccess ? 0 : estimatedTestCredits)} />
                 </Button>
               </div>
               ) : (

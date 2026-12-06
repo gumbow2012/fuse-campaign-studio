@@ -1,2 +1,4 @@
 - [x] Jerry: deterministic source-audio/timeline finishing for Kling O3 source edit
+- [x] Cost-on-button: existing estimates, zero-cost labels, and pre-click top-up on screens with pre-click costs
+- [ ] Cost-on-button: Cinema, Brand Drop, and individual canvas steps (blocked: no existing pre-click cost; new estimators/backend changes prohibited)
 - [ ] Hat Brand Film: wire recipe into executor + seed draft template (blocked: test assets, render worker)

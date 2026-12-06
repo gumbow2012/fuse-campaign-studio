@@ -1,3 +1,5 @@
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 import { useCallback, useEffect, useRef, useState } from "react";
 import JSZip from "jszip";
 import { ArrowLeft, CheckCircle2, Download, Film, FolderOpen, Loader2, Play, RefreshCw, Upload } from "lucide-react";
@@ -111,6 +113,7 @@ export default function BatchStudio() {
   const campaign = imported?.campaigns.find((entry) => entry.fingerprint === selected);
   const receipt = receipts[selected];
   const currentEstimate = estimate?.fingerprint === selected ? estimate.value : null;
+  const creditAction = useCreditAction();
   const hasSubmitted = !!receipt && isSubmittedBatch(receipt.stage);
   const readyCount = receipt?.clips.filter((clip) => clip.status === "complete").length ?? 0;
 
@@ -416,7 +419,7 @@ export default function BatchStudio() {
                 {readyCount === 10 && <span className="inline-flex items-center gap-2 text-sm text-emerald-300"><CheckCircle2 className="h-4 w-4" /> All source clips ready</span>}</div>
               {!hasSubmitted && <div className="mt-5 flex flex-wrap items-center gap-3">
                 <Button variant="outline" disabled={busy || !campaign || !user} onClick={() => void prepare()}><Film /> {receipt?.stage === "prepared" ? "Refresh batch estimate" : "Prepare 10-clip batch"}</Button>
-                {currentEstimate && <><span className="text-sm">Estimate: <strong>{currentEstimate.estimated_credits} credits</strong> · balance {currentEstimate.credit_balance}</span><Button disabled={busy || !currentEstimate.can_run} onClick={() => void generate()}><Play /> Generate 10 clips</Button></>}
+                {currentEstimate && <><span className="text-sm">Estimate: <strong>{currentEstimate.estimated_credits} credits</strong> · balance {currentEstimate.credit_balance}</span><Button disabled={busy || (!currentEstimate.can_run && !creditAction.insufficient(currentEstimate.estimated_credits))} onClick={() => creditAction.commit(currentEstimate.estimated_credits, () => void generate())}><Play /> {creditAction.insufficient(currentEstimate.estimated_credits) ? "Need" : "Generate 10 clips"} <CreditCost amount={currentEstimate.estimated_credits} insufficient={creditAction.insufficient(currentEstimate.estimated_credits)} /></Button></>}
                 {currentEstimate && !currentEstimate.can_run && <p className="w-full text-sm text-amber-200">Your balance is below this batch estimate. <Link className="underline" to="/account">Manage account</Link></p>}
               </div>}
               {hasSubmitted && <div className="mt-5 space-y-3">

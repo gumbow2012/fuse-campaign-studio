@@ -27,7 +27,7 @@ interface InlineCampaignBuilderProps {
   /** Extra notices under the generate bar (credits / signed-out copy). */
   footer?: ReactNode;
   generateDisabled: boolean;
-  generateLabel: string;
+  generateLabel: ReactNode;
   onGenerate: () => void;
   onClose: () => void;
 }

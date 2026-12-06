@@ -1,3 +1,5 @@
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Navbar from "@/components/Navbar";
@@ -291,6 +293,7 @@ const TemplateRun = () => {
   const dollarCost = (totalCost * CREDIT_DOLLAR_VALUE).toFixed(2);
   const balance = profile?.credits_balance ?? 0;
   const canAfford = balance >= totalCost;
+  const creditAction = useCreditAction();
 
   // Categories
   const categories = ["All", ...Array.from(new Set(templates?.map((t) => t.category || "General") || []))];
@@ -652,15 +655,15 @@ const TemplateRun = () => {
                 <div className="px-5 pb-5 pt-2">
                   {hasResult && !isRunning ? (
                     <Button
-                      onClick={handleRerun}
+                      onClick={() => creditAction.commit(totalCost, handleRerun)}
                       className="w-full bg-amber-500/90 hover:bg-amber-500 text-background font-black text-xs tracking-[0.2em] rounded-xl h-11 transition-all uppercase shadow-[0_0_20px_rgba(245,158,11,0.2)]"
                     >
-                      <Sparkles size={14} className="mr-2" /> Re-run
+                      <Sparkles size={14} className="mr-2" /> {canAfford ? "Generate again" : "Need"} <CreditCost amount={totalCost} insufficient={!canAfford} />
                     </Button>
                   ) : (
                     <Button
-                      onClick={handleRun}
-                      disabled={!allRequiredFilled || loading || isRunning || !canAfford}
+                      onClick={() => creditAction.commit(totalCost, () => void handleRun())}
+                      disabled={loading || isRunning || (canAfford && !allRequiredFilled)}
                       className="w-full gradient-primary text-primary-foreground font-black text-xs tracking-[0.25em] rounded-xl h-11 glow-blue hover:opacity-90 active:scale-[0.98] transition-all border-0 uppercase disabled:opacity-30 disabled:shadow-none"
                     >
                       {loading ? (
@@ -668,10 +671,10 @@ const TemplateRun = () => {
                       ) : isRunning ? (
                         <span className="flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Running...</span>
                       ) : !canAfford ? (
-                        "Insufficient Credits"
+                        <>Need <CreditCost amount={totalCost} insufficient /></>
                       ) : (
                         <span className="flex items-center gap-2">
-                          <Zap size={14} /> RUN · {totalCost} CR
+                          <Zap size={14} /> Generate <CreditCost amount={totalCost} />
                         </span>
                       )}
                     </Button>

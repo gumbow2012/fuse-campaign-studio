@@ -1,3 +1,6 @@
+import { Button } from "@/components/ui/button";
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Link2, Loader2, Plus, Upload, X } from "lucide-react";
@@ -345,6 +348,8 @@ export default function MaddenAIStudio() {
       : parts.length * AUTO_FIX_PASSES * (2 * creditsFromUsd(IMAGE_FLAT_USD * resolutionMultiplier("2K")) + creditsFromUsd(KLING_EDIT_USD_PER_SECOND * 6));
   const balance = profile?.credits_balance ?? 0;
   const canAfford = (credits: number) => isAdmin || balance >= credits;
+  const creditAction = useCreditAction();
+  const buttonCredits = isAdmin ? 0 : totalCredits;
 
   /* ------------------------------- library -------------------------------- */
   useEffect(() => {
@@ -1596,8 +1601,8 @@ export default function MaddenAIStudio() {
                             <input type="file" accept="image/*" className="hidden" onChange={(e) => { void uploadBack(piece.id, e.target.files?.[0]); e.target.value = ""; }} />
                             <Ps2Glyph glyph="□" className="h-5 w-5 text-[10px]" /> Upload back
                           </label>
-                          <button type="button" disabled={!canAfford(BACK_CREDITS)} onClick={() => void generateBack(piece)} className={`${ps2Ghost} flex-1 px-2 py-2 text-[10px]`} title={`About ${BACK_CREDITS} credits`}>
-                            <Ps2Glyph glyph="△" className="h-5 w-5 text-[10px]" /> Generate back
+                          <button type="button" onClick={() => creditAction.commit(isAdmin ? 0 : BACK_CREDITS, () => void generateBack(piece))} className={`${ps2Ghost} flex-1 px-2 py-2 text-[10px]`} title={`About ${BACK_CREDITS} credits`}>
+                            <Ps2Glyph glyph="△" className="h-5 w-5 text-[10px]" /> {creditAction.insufficient(isAdmin ? 0 : BACK_CREDITS) ? "Need" : "Generate back"} <CreditCost amount={isAdmin ? 0 : BACK_CREDITS} insufficient={creditAction.insufficient(isAdmin ? 0 : BACK_CREDITS)} />
                           </button>
                         </>
                       )}
@@ -1668,9 +1673,9 @@ export default function MaddenAIStudio() {
                                 <p className="mt-2 text-xs text-sky-100/60">Dressed in your outfit, front and back. Every frame copies this.</p>
                               </>
                             ) : (
-                              <button type="button" disabled={dressing || !canAfford(SHEET_CREDITS)} onClick={() => void dressSheet()} className={`${ps2Ghost} mt-3 w-full`}>
+                              <button type="button" disabled={dressing} onClick={() => creditAction.commit(isAdmin ? 0 : SHEET_CREDITS, () => void dressSheet())} className={`${ps2Ghost} mt-3 w-full`}>
                                 {dressing ? <Loader2 size={15} className="animate-spin" /> : <Ps2Glyph glyph="△" className="h-5 w-5 text-[10px]" />}
-                                {dressing ? "Dressing the character…" : `Dress character in your outfit · ≈ ${SHEET_CREDITS} cr`}
+                                {creditAction.insufficient(isAdmin ? 0 : SHEET_CREDITS) ? "Need" : dressing ? "Dressing the character…" : "Dress character in your outfit"} <CreditCost amount={isAdmin ? 0 : SHEET_CREDITS} insufficient={creditAction.insufficient(isAdmin ? 0 : SHEET_CREDITS)} />
                               </button>
                             )
                           ) : null}
@@ -1692,9 +1697,9 @@ export default function MaddenAIStudio() {
                           <p className="mt-1 text-xs text-sky-100/60">
                             Builds a front / side / back / face sheet from your photo so the AI keeps the same person instead of guessing. Required before you start.
                           </p>
-                          <button type="button" disabled={buildingSheet || !canAfford(SHEET_CREDITS)} onClick={() => void buildSheet()} className={`${ps2Button} mt-3 w-full`}>
+                          <button type="button" disabled={buildingSheet} onClick={() => creditAction.commit(isAdmin ? 0 : SHEET_CREDITS, () => void buildSheet())} className={`${ps2Button} mt-3 w-full`}>
                             {buildingSheet ? <Loader2 size={16} className="animate-spin" /> : <Ps2Glyph glyph="△" />}
-                            {buildingSheet ? "Building character sheet…" : `Build character sheet · ≈ ${SHEET_CREDITS} cr`}
+                            {creditAction.insufficient(isAdmin ? 0 : SHEET_CREDITS) ? "Need" : buildingSheet ? "Building character sheet…" : "Build character sheet"} <CreditCost amount={isAdmin ? 0 : SHEET_CREDITS} insufficient={creditAction.insufficient(isAdmin ? 0 : SHEET_CREDITS)} />
                           </button>
                         </>
                       )}
@@ -1735,16 +1740,14 @@ export default function MaddenAIStudio() {
                 <OptionCycler label="Look" options={LOOKS.filter((l) => isAdmin || !l.hidden).map((l) => ({ label: l.label, value: l.value }))} value={look} onChange={setLook} />
                 <p className="mt-1.5 text-[11px] text-sky-100/55">{LOOKS.find((l) => l.value === look)?.hint}</p>
               </div>
-              {canAfford(totalCredits) ? (
-                <button type="button" className={`${ps2Button} w-full py-4 text-[14px]`} disabled={!canStart} onClick={begin}>
-                  {loading ? <Loader2 size={16} className="animate-spin" /> : <Ps2Glyph />}
-                  Start · ≈ {totalCredits}{autoFixMaxCredits ? `–${totalCredits + autoFixMaxCredits}` : ""} credits
-                </button>
-              ) : (
-                <Link to="/pricing" className={`${ps2Button} w-full py-4`}>Get credits ({totalCredits} needed)</Link>
-              )}
+              <Button type="button" className={`${ps2Button} w-full py-4 text-[14px]`} disabled={canAfford(totalCredits) && !canStart} onClick={() => creditAction.commit(buttonCredits, begin)}>
+                {loading ? <Loader2 size={16} className="animate-spin" /> : <Ps2Glyph />}
+                {creditAction.insufficient(buttonCredits) ? "Need" : "Generate"}
+                <CreditCost amount={buttonCredits} insufficient={creditAction.insufficient(buttonCredits)} />
+              </Button>
               <p className="mt-2 text-center text-xs text-sky-100/45">
                 {isAdmin ? "Admin · free" : `${balance.toLocaleString()} credits`} · failed steps are refunded
+                {!isAdmin && autoFixMaxCredits ? ` · up to ${totalCredits + autoFixMaxCredits} credits with automatic fixes` : ""}
                 {autoFixMaxCredits ? " · the higher number only if seconds come back unswapped and get re-rendered" : ""}
               </p>
             </div>

@@ -1,3 +1,5 @@
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 /**
  * TR9 — Pro personal workflow editor, rebuilt on the real Lab node canvas.
  *
@@ -139,6 +141,7 @@ export default function CustomizeWorkflowPage() {
   const { forkId } = useParams<{ forkId: string }>();
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
+  const creditAction = useCreditAction();
 
   const [fork, setFork] = useState<TemplateFork | null>(null);
   const [graph, setGraph] = useState<PersonalGraph | null>(null);
@@ -863,7 +866,7 @@ export default function CustomizeWorkflowPage() {
             <Button
               size="sm"
               className="gap-1.5"
-              onClick={() => void handleRun()}
+              onClick={() => estimatedCredits !== null && creditAction.commit(estimatedCredits, () => void handleRun())}
               disabled={running || saving || estimatedCredits === null}
             >
               {running ? (
@@ -872,12 +875,8 @@ export default function CustomizeWorkflowPage() {
                 <Play className="h-3.5 w-3.5" />
               )}
               <span className="font-display tracking-[0.12em]">
-                RUN MY VERSION
-                {estimatedCredits !== null
-                  ? ` · ${estimatedCredits.toLocaleString()} CR`
-                  : estimating
-                    ? " · …"
-                    : ""}
+                {estimatedCredits !== null && creditAction.insufficient(estimatedCredits) ? "Need" : "GENERATE MY VERSION"}
+                {estimatedCredits !== null ? <> <CreditCost amount={estimatedCredits} insufficient={creditAction.insufficient(estimatedCredits)} /></> : estimating ? " · …" : ""}
               </span>
             </Button>
           </div>

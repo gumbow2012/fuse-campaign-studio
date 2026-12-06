@@ -1,3 +1,5 @@
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
@@ -42,7 +44,9 @@ export default function RegenerateOutputDialog({
 }: RegenerateOutputDialogProps) {
   const credits = estimate?.estimatedCredits ?? 0;
   const stale = estimate?.staleDownstreamOutputNumbers ?? [];
-  const canConfirm = Boolean(estimate) && !loadingEstimate && !submitting && !insufficientCredits;
+  const creditAction = useCreditAction();
+  const shortOnCredits = insufficientCredits || creditAction.insufficient(credits);
+  const canConfirm = Boolean(estimate) && !loadingEstimate && !submitting;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -92,7 +96,7 @@ export default function RegenerateOutputDialog({
           </Button>
           <Button
             type="button"
-            onClick={onConfirm}
+            onClick={() => shortOnCredits ? creditAction.topUp() : creditAction.commit(credits, onConfirm)}
             disabled={!canConfirm}
             className="text-[11px] uppercase tracking-[0.18em]"
           >
@@ -101,7 +105,7 @@ export default function RegenerateOutputDialog({
             ) : (
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
             )}
-            Regenerate · {credits} cr
+            {shortOnCredits ? "Need" : "Regenerate"} <CreditCost amount={credits} insufficient={shortOnCredits} />
           </Button>
         </DialogFooter>
       </DialogContent>

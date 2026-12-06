@@ -9,6 +9,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Zap } from "lucide-react";
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 
 interface CreditConfirmModalProps {
   open: boolean;
@@ -28,6 +30,7 @@ const CreditConfirmModal = ({
   onConfirm,
 }: CreditConfirmModalProps) => {
   const insufficient = currentBalance < creditCost;
+  const creditAction = useCreditAction();
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -57,14 +60,14 @@ const CreditConfirmModal = ({
           <AlertDialogCancel className="bg-secondary text-foreground border-border hover:bg-secondary/80">
             Cancel
           </AlertDialogCancel>
-          {!insufficient && (
+          {
             <AlertDialogAction
-              onClick={onConfirm}
+              onClick={() => insufficient ? creditAction.topUp() : creditAction.commit(creditCost, onConfirm)}
               className="gradient-primary text-primary-foreground border-0"
             >
-              {actionLabel} ({creditCost} credits)
+              {insufficient ? "Need" : actionLabel} <CreditCost amount={creditCost} insufficient={insufficient} />
             </AlertDialogAction>
-          )}
+          }
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

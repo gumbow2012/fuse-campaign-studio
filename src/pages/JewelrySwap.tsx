@@ -1,3 +1,5 @@
+import { CreditCost } from "@/components/credits/CreditCost";
+import { useCreditAction } from "@/hooks/useCreditAction";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -932,6 +934,7 @@ function VideoProgress({
 
 
 export default function JewelrySwap() {
+  const creditAction = useCreditAction();
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoPreview, setVideoPreview] = useState<string | null>(null);
   const [meta, setMeta] = useState<VideoMeta | null>(null);
@@ -6320,16 +6323,17 @@ export default function JewelrySwap() {
                 />
 
                 <Button
-                  onClick={reconstruct}
+                  onClick={() => creditAction.commit(creditsFromUsd(videoCostUsd), () => void reconstruct())}
                   disabled={reconstructing || !approvedUrls.length || promptOverLimit}
                   className="w-full rounded-xl bg-[hsl(var(--primary))] py-5 font-semibold text-primary-foreground hover:bg-[hsl(var(--primary))]/90"
                 >
                   {reconstructing ? <Loader2 size={15} className="animate-spin" /> : <Film size={15} />}
-                  {approvedUrls.length
+                  {creditAction.insufficient(creditsFromUsd(videoCostUsd)) ? "Need" : approvedUrls.length
                     ? `Generate video · ${approvedUrls.length} approved frame${
                         approvedUrls.length === 1 ? "" : "s"
                       }`
                     : "Generate video"}
+                  <CreditCost amount={creditsFromUsd(videoCostUsd)} insufficient={creditAction.insufficient(creditsFromUsd(videoCostUsd))} />
                 </Button>
                 {approvedUrls.length ? (
                   <p className="text-[11px] text-muted-foreground">
@@ -6534,14 +6538,15 @@ export default function JewelrySwap() {
                     </Button>
                     <Button
                       size="sm"
-                      onClick={runSelectedSwaps}
+                      onClick={() => creditAction.commit(creditsFromUsd(swapCostUsd), () => void runSelectedSwaps())}
                       disabled={swapping || Boolean(sourceBlockedReason)}
                       className="ml-auto rounded-xl bg-[hsl(var(--primary))] text-xs font-semibold text-primary-foreground hover:bg-[hsl(var(--primary))]/90"
                     >
                       {swapping ? <Loader2 size={13} className="animate-spin" /> : <Gem size={13} />}
-                      {swapping && analysisState === "running"
+                      {creditAction.insufficient(creditsFromUsd(swapCostUsd)) ? "Need" : swapping && analysisState === "running"
                         ? "Analyzing jewelry shots…"
                         : `Swap ${selectedFrames.size} frame(s)`}
+                      <CreditCost amount={creditsFromUsd(swapCostUsd)} insufficient={creditAction.insufficient(creditsFromUsd(swapCostUsd))} />
                     </Button>
                   </div>
                   {analysisState === "ready" ? (
@@ -7119,15 +7124,16 @@ export default function JewelrySwap() {
 
                 <Button
                   disabled={animating || !approvedFrames.length}
-                  onClick={() => void animateApproved()}
+                  onClick={() => creditAction.commit(creditsFromUsd(animateCostUsd), () => void animateApproved())}
                   className="w-full rounded-xl bg-[hsl(var(--primary))] text-xs font-semibold text-primary-foreground hover:bg-[hsl(var(--primary))]/90"
                 >
                   {animating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                  {approvedFrames.length
+                  {creditAction.insufficient(creditsFromUsd(animateCostUsd)) ? "Need" : approvedFrames.length
                     ? `Animate ${approvedFrames.length} approved frame${
                         approvedFrames.length === 1 ? "" : "s"
                       }`
                     : "Approve frames to animate"}
+                  <CreditCost amount={creditsFromUsd(animateCostUsd)} insufficient={creditAction.insufficient(creditsFromUsd(animateCostUsd))} />
                 </Button>
                 {approvedFrames.length ? (
                   <p className="text-center text-[11px] text-cyan-200/70">
