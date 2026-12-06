@@ -521,10 +521,20 @@ export default function CinemaComposer({
           </span>
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1">
-          {tiles.map((tile) => (
+          {["references", "filmSetup", "camera", "color", "lighting", "character", "movement", "composition", "optics", "atmosphere", "presets", "lens"].flatMap((key) => {
+            const tile = tiles.find((entry) => entry.key === key);
+            return tile ? [tile] : [];
+          }).map((tile) => (
             <ConfigTile
               key={tile.key}
-              tile={tile}
+              tile={tile.key === "lighting" ? { ...tile, label: "Lighting" } : tile}
+              isAuto={
+                tile.key === "references"
+                  ? references.length === 0
+                  : tile.key === "presets"
+                    ? !Object.values(config).some((field) => field.source === "USER")
+                    : config[tile.key].source !== "USER"
+              }
               active={openChip === tile.opens || focusKey === tile.key}
               onClick={() => {
                 setFocusKey(tile.key);
