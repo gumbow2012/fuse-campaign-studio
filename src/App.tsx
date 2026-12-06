@@ -97,6 +97,7 @@ import CreatorProfileSetupPage from "@/pages/mvp/CreatorProfileSetupPage";
 import CreatorInviteRedirectPage from "@/pages/mvp/CreatorInviteRedirectPage";
 import CreatorApplyPage from "@/pages/mvp/CreatorApplyPage";
 import CreatorsDirectoryPage from "@/pages/mvp/CreatorsDirectoryPage";
+import CommunityPage from "@/pages/mvp/CommunityPage";
 import ForgotPasswordPage from "@/pages/mvp/ForgotPasswordPage";
 import HomePage from "@/pages/mvp/HomePage";
 import TemplateDetailPage from "@/pages/mvp/TemplateDetailPage";
@@ -181,6 +182,7 @@ const App = () => (
             <Route path="/creators" element={<CreatorProgramPage />} />
             <Route path="/creator/invite/:token" element={<CreatorInviteRedirectPage />} />
             <Route path="/creators/browse" element={<CreatorsDirectoryPage />} />
+            <Route path="/community" element={<CommunityPage />} />
             <Route path="/creators/apply" element={<CreatorApplyPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/join/:code" element={<ReferralCapturePage />} />

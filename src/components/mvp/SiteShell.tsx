@@ -38,6 +38,7 @@ const PRIMARY_LINKS: PrimaryLink[] = [
   { label: "MADDEN AI", to: "/maddenai" },
   { label: "New Drops", href: "/#new-today" },
   { label: "Creators", to: "/creators" },
+  { label: "Community", to: "/community" },
   { label: "Pricing", to: "/pricing" },
   { label: "Credits", to: "/credits" },
   { label: "Contact", to: "/contact" },
@@ -228,6 +229,9 @@ export default function SiteShell({ children }: { children: ReactNode }) {
               </NavLink>
               <NavLink to="/credits" className={textNavLinkClass}>
                 Credits
+              </NavLink>
+              <NavLink to="/community" className={textNavLinkClass}>
+                Community
               </NavLink>
             </nav>
             {user ? (
