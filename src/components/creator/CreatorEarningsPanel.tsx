@@ -8,52 +8,21 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Banknote, Clock3, ExternalLink, Loader2, RefreshCw, Wallet } from "lucide-react";
+import { ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   formatUsd,
   loadConnectStatus,
-  loadCreatorEarnings,
   requestConnectLink,
   type ConnectStatus,
-  type CreatorEarningsData,
 } from "@/services/creatorEarnings";
 
-const panelClass = "rounded-2xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-sm";
+import CreatorEarningsOverview from "@/components/creator/CreatorEarningsOverview";
+import { useCreatorEarnings } from "@/hooks/useCreatorEarnings";
 
-function MoneyTile({
-  label,
-  cents,
-  hint,
-  icon: Icon,
-  accent,
-}: {
-  label: string;
-  cents: number;
-  hint: string;
-  icon: typeof Wallet;
-  accent?: boolean;
-}) {
-  return (
-    <div className={cn(panelClass, accent && "border-cyan-200/25 bg-cyan-200/[0.06]")}>
-      <div className="flex items-center gap-2">
-        <Icon className={cn("h-3.5 w-3.5", accent ? "text-cyan-200" : "text-muted-foreground")} />
-        <p className="text-[11px] uppercase tracking-[0.24em] text-muted-foreground">{label}</p>
-      </div>
-      <p
-        className={cn(
-          "mt-2 font-display text-3xl font-black",
-          accent ? "text-cyan-200" : "text-foreground",
-        )}
-      >
-        {formatUsd(cents)}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-    </div>
-  );
-}
+const panelClass = "rounded-2xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-sm";
 
 function StatusBadge({ label, tone }: { label: string; tone: "good" | "warn" | "bad" | "muted" }) {
   const toneClass =
@@ -196,117 +165,31 @@ function PayoutSetupCard({
 }
 
 export default function CreatorEarningsPanel({ userId }: { userId: string }) {
-  const [data, setData] = useState<CreatorEarningsData | null>(null);
+  const { data, error: readError, isFetching: loading } = useCreatorEarnings(userId);
   const [connect, setConnect] = useState<ConnectStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const earnings = await loadCreatorEarnings(userId);
-      setData(earnings);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load your earnings");
-    } finally {
-      setLoading(false);
-    }
-    try {
-      setConnect(await loadConnectStatus());
-    } catch {
-      setConnect({ connected: false, status: "not_started", payouts_enabled: false });
-    }
-  }, [userId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    void loadConnectStatus().then(
+      (status) => { if (active) setConnect(status); },
+      () => { if (active) setConnect({ connected: false, status: "not_started", payouts_enabled: false }); },
+    );
+    return () => { active = false; };
+  }, [userId]);
 
   const hasAnything = useMemo(
     () => !!data && (data.earnings.length > 0 || data.payouts.length > 0),
     [data],
   );
 
-  if (loading && !data) {
-    return (
-      <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
-          <Skeleton className="h-28" />
-        </div>
-        <Skeleton className="h-24" />
-        <Skeleton className="h-48" />
-      </div>
-    );
-  }
-
-  if (error && !data) {
-    return (
-      <div className={panelClass}>
-        <h2 className="font-display text-lg font-bold text-foreground">Earnings</h2>
-        <p className="mt-2 text-sm text-muted-foreground">{error}</p>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void load()}
-          className="mt-4 rounded-full border-white/15 bg-white/5 text-foreground hover:bg-white/10"
-        >
-          <RefreshCw className="mr-2 h-3.5 w-3.5" />
-          Try again
-        </Button>
-      </div>
-    );
+  if (loading || readError || !data) {
+    return <CreatorEarningsOverview userId={userId} />;
   }
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-display text-lg font-bold text-foreground">Earnings</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Real money in US dollars — separate from your FUSE credits.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void load()}
-          disabled={loading}
-          className="rounded-full border-white/15 bg-white/5 text-foreground hover:bg-white/10"
-        >
-          {loading ? (
-            <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <RefreshCw className="mr-2 h-3.5 w-3.5" />
-          )}
-          Refresh
-        </Button>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <MoneyTile
-          label="Pending"
-          cents={data?.pendingCents ?? 0}
-          hint="Pending — clears after a 7-day hold"
-          icon={Clock3}
-        />
-        <MoneyTile
-          label="Available"
-          cents={data?.availableCents ?? 0}
-          hint="Available for payout"
-          icon={Wallet}
-          accent
-        />
-        <MoneyTile
-          label="Paid out"
-          cents={data?.paidCents ?? 0}
-          hint="Paid out — lifetime"
-          icon={Banknote}
-        />
-      </div>
+      <CreatorEarningsOverview userId={userId} />
 
       <PayoutSetupCard connect={connect} onError={setError} />
 
@@ -314,13 +197,7 @@ export default function CreatorEarningsPanel({ userId }: { userId: string }) {
         <p className="text-sm text-amber-200">{error}</p>
       ) : null}
 
-      {!hasAnything ? (
-        <div className={panelClass}>
-          <p className="text-sm text-muted-foreground">
-            No earnings yet — publish a template and earn when customers run it.
-          </p>
-        </div>
-      ) : (
+      {hasAnything ? (
         <>
           <div className={panelClass}>
             <h3 className="font-display text-base font-bold text-foreground">Payouts</h3>
@@ -396,7 +273,7 @@ export default function CreatorEarningsPanel({ userId }: { userId: string }) {
             )}
           </div>
         </>
-      )}
+      ) : null}
     </div>
   );
 }

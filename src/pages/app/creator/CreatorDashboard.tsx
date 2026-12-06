@@ -41,6 +41,7 @@ import {
 } from "@/services/creatorPerformance";
 import CreatorRateBadge from "@/components/creator/CreatorRateBadge";
 import CreatorEarningsPanel from "@/components/creator/CreatorEarningsPanel";
+import CreatorEarningsOverview from "@/components/creator/CreatorEarningsOverview";
 import CreatorTemplateCards from "@/components/creator/CreatorTemplateCards";
 
 import {
@@ -347,7 +348,6 @@ export default function CreatorDashboard() {
   const [templates, setTemplates] = useState<CreatorTemplate[]>([]);
   const [publishedCount, setPublishedCount] = useState(0);
   const [reviewStatusTracked, setReviewStatusTracked] = useState(false);
-  const [creditsEarned, setCreditsEarned] = useState(0);
   const [rewards, setRewards] = useState<CreatorReward[]>([]);
   const [analytics, setAnalytics] = useState<CreatorAnalytics | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
@@ -439,7 +439,6 @@ export default function CreatorDashboard() {
       setTemplates(dashboard.templates);
       setPublishedCount(dashboard.publishedCount);
       setReviewStatusTracked(dashboard.reviewStatusTracked);
-      setCreditsEarned(dashboard.creditsEarned);
       setRewards(rewardRows);
     } finally {
       setLoading(false);
@@ -614,7 +613,7 @@ export default function CreatorDashboard() {
         </header>
 
         {!firstRun ? (
-          <div className="mt-8 grid gap-4 sm:grid-cols-3">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2">
             <StatTile
               label="Templates Published"
               value={loading ? "—" : String(publishedCount)}
@@ -628,11 +627,6 @@ export default function CreatorDashboard() {
                   ? `${approvedCount} approved template${approvedCount === 1 ? "" : "s"}`
                   : "Review status not tracked yet"
               }
-            />
-            <StatTile
-              label="Credits Earned"
-              value={loading ? "—" : creditsEarned.toLocaleString()}
-              hint="No creator rewards issued yet"
             />
           </div>
         ) : null}
@@ -713,6 +707,9 @@ export default function CreatorDashboard() {
 
 
           <div className="min-w-0 space-y-6">
+            {section === "overview" && user?.id ? (
+              <CreatorEarningsOverview key={user.id} userId={user.id} />
+            ) : null}
             {loading ? (
               <div className={cn(panelClass, "flex items-center gap-3 text-sm text-muted-foreground")}>
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -738,7 +735,7 @@ export default function CreatorDashboard() {
 
               ) : (
                 <div className="space-y-6">
-                  <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <StatTile
                       label="Published templates"
                       value={String(publishedCount)}
@@ -754,11 +751,6 @@ export default function CreatorDashboard() {
                             ? "Loading real runs…"
                             : "Run data unavailable"
                       }
-                    />
-                    <StatTile
-                      label="Earnings"
-                      value="—"
-                      hint="Coming soon with creator monetization"
                     />
                   </div>
 
@@ -839,7 +831,7 @@ export default function CreatorDashboard() {
 
             {section === "earnings" ? (
               user?.id ? (
-                <CreatorEarningsPanel userId={user.id} />
+                <CreatorEarningsPanel key={user.id} userId={user.id} />
               ) : (
                 <EmptyNote>Sign in to see your earnings.</EmptyNote>
               )
