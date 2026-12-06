@@ -68,6 +68,7 @@ import { ADMIN_VISUAL_BUDGET_TOTAL, getAdminVisualCreditsRemaining, getAdminVisu
 import { cn } from "@/lib/utils";
 import { canInitiateFork, resolveCustomizeState } from "@/lib/customizeGating";
 import { sortTemplatesForStudio } from "@/lib/templateOrdering";
+import { templateDiscoveryBadge } from "@/lib/templateDiscoveryBadge";
 import { rankForYou } from "@/lib/forYouRanking";
 import ForYouRow from "@/components/templates/ForYouRow";
 import { fetchTemplateDetail, fetchTemplates, type ApiTemplate, type RunFeedbackRecord, type TemplateDetail } from "@/services/fuseApi";
@@ -3293,11 +3294,7 @@ export default function TemplateStudioPage() {
                   {row.map((template, columnIndex) => {
                 const selected = template.id === selectedTemplateId;
                 const batchSelected = batchSelection.includes(template.id);
-                const isNewDrop = (() => {
-                  const created = template.created_at ? new Date(template.created_at).getTime() : NaN;
-                  if (Number.isNaN(created)) return false;
-                  return Date.now() - created < 21 * 24 * 60 * 60 * 1000;
-                })();
+                const discoveryBadge = templateDiscoveryBadge(template);
 
                 return (
                   <CampaignTile
@@ -3310,7 +3307,7 @@ export default function TemplateStudioPage() {
                     isVideo={isVideoPreview(template)}
                     selected={selectMode ? batchSelected : selected}
                     eager={rowIndex === 0 && columnIndex < 2}
-                    statusPill={isNewDrop ? "new" : null}
+                    statusPill={discoveryBadge}
                     freeVideo={template.free_preview_enabled === true}
                     /* <lg unchanged (4:5); lg+ true 9:16 portrait. */
                     mediaAspectClassName="aspect-[4/5] lg:aspect-[9/16]"

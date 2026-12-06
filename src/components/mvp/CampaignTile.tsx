@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Info, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
 
 /**
  * CAMPAIGN TILE — dense, imagery-first feed tile for /app/templates.
@@ -211,9 +212,15 @@ export default function CampaignTile({
             ) : null}
 
             {statusPill ? (
-              <span className={cn("pointer-events-none absolute top-1.5 rounded-full border border-cyan-300/40 bg-black/70 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.16em] text-cyan-100 backdrop-blur", freeVideo ? "right-1.5" : "left-1.5")}>
+              <Badge
+                variant="secondary"
+                className={cn(
+                  "pointer-events-none absolute left-1.5 z-10 max-w-[calc(100%-3rem)] whitespace-nowrap border-border bg-background px-2 py-0.5 text-[9px] font-bold uppercase tracking-normal text-foreground",
+                  freeVideo ? "top-8" : "top-1.5",
+                )}
+              >
                 {statusPill === "new" ? "New" : "Trending"}
-              </span>
+              </Badge>
             ) : null}
 
             {/* Hover-only affordance — never a permanent button, and never a
