@@ -79,7 +79,10 @@ function normalizeBuckets(input: PortfolioResponse["buckets"]): ReviewBucketCoun
   };
 }
 
-export async function loadCreatorDashboard(_userId: string): Promise<CreatorDashboardData> {
+export async function loadCreatorDashboard(
+  _userId: string,
+  options: { throwOnError?: boolean } = {},
+): Promise<CreatorDashboardData> {
   const empty: CreatorDashboardData = {
     templates: [],
     publishedCount: 0,
@@ -91,10 +94,16 @@ export async function loadCreatorDashboard(_userId: string): Promise<CreatorDash
   const { data, error } = await supabase.functions.invoke("creator-portfolio", {
     body: { mode: "own" },
   });
-  if (error) return empty;
+  if (error) {
+    if (options.throwOnError) throw new Error(error.message);
+    return empty;
+  }
 
   const payload = (data ?? {}) as PortfolioResponse;
-  if (payload.error || !Array.isArray(payload.templates)) return empty;
+  if (payload.error || !Array.isArray(payload.templates)) {
+    if (options.throwOnError) throw new Error(payload.error ?? "Could not load templates");
+    return empty;
+  }
 
   return {
     templates: payload.templates,

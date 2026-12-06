@@ -5,3 +5,4 @@
 - Recipe-driven templates (e.g. Hat Brand Film) keep pure planning in _shared/<recipe>-*.ts with node tests under tests/<recipe>/; the executor only calls them when a template opts in, so legacy templates stay untouched.
 - Production graph backend is the one in supabase/config.toml (deployed by GitHub Actions); the workspace SQL backend lacks graph tables, so never seed or verify graph templates through workspace SQL — use the admin seed function on production. Why: the two backends diverged.
 - First-run guidance is presentation-only: reuse loaded history and input state, guarded localStorage dismissal, and existing entry points; never submit generation or add onboarding queries. Why: onboarding must not alter execution or access.
+- Creator template cards use the existing own-portfolio as an allowlist for existing analytics, with account-bound snapshots and no earnings calculations; this prevents cross-account display and fabricated money totals.

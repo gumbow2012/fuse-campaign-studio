@@ -3,3 +3,5 @@
 - [ ] Cost-on-button: Cinema, Brand Drop, and individual canvas steps (blocked: no existing pre-click cost; new estimators/backend changes prohibited)
 - [ ] Hat Brand Film: wire recipe into executor + seed draft template (blocked: test assets, render worker)
 - [x] Guided first-run: additive panel, existing-flow links, persistent dismissal, and mobile verification.
+- [x] Creator template performance: existing owner-only sources, read-only cards, ownership/empty/unavailable tests, and phone/desktop checks in both themes with fixture responses.
+- [ ] Creator template performance: verify with live owned-template data (blocked: authorized current-user sign-in unavailable; no account impersonation or data writes).

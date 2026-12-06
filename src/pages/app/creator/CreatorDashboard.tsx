@@ -41,6 +41,7 @@ import {
 } from "@/services/creatorPerformance";
 import CreatorRateBadge from "@/components/creator/CreatorRateBadge";
 import CreatorEarningsPanel from "@/components/creator/CreatorEarningsPanel";
+import CreatorTemplateCards from "@/components/creator/CreatorTemplateCards";
 
 import {
   loadCreatorAnalytics,
@@ -711,7 +712,7 @@ export default function CreatorDashboard() {
           </nav>
 
 
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-6">
             {loading ? (
               <div className={cn(panelClass, "flex items-center gap-3 text-sm text-muted-foreground")}>
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -897,29 +898,7 @@ export default function CreatorDashboard() {
 
 
             {section === "templates" ? (
-              <div className={panelClass}>
-                <h2 className="font-display text-lg font-bold text-foreground">Your template library</h2>
-                <div className="mt-4 space-y-2">
-                  {templates.length ? (
-                    templates.map((template) => (
-                      <TemplateRow key={template.id} template={template} />
-                    ))
-                  ) : (
-                    <div className="space-y-3">
-                      <EmptyNote>
-                        Everything you build will live here. You haven't created anything yet.
-                      </EmptyNote>
-                      <Button
-                        type="button"
-                        onClick={startFirstTemplate}
-                        className="rounded-full bg-cyan-300 px-5 font-display text-xs font-bold tracking-[0.12em] text-slate-950 hover:bg-cyan-200"
-                      >
-                        CREATE YOUR FIRST TEMPLATE →
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <CreatorTemplateCards userId={user?.id ?? null} />
             ) : null}
 
 
