@@ -357,6 +357,14 @@ const App = () => (
               }
             />
             <Route
+              path="/app/lab/retro"
+              element={
+                <CustomerRoute>
+                  <GenerationStudio initialModel="retro-ps2" />
+                </CustomerRoute>
+              }
+            />
+            <Route
               path="/app/lab/cinema"
               element={
                 <BuilderRoute>

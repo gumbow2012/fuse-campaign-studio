@@ -117,6 +117,7 @@ const MAX_REFERENCES = 15;
 const REFERENCE_STORE_KEY = "fuse-studio-reference-library";
 
 type StudioModelKey =
+  | "retro-ps2"
   | "nano-banana-pro"
   | "gpt-image-2"
   | "seedream-v4"
@@ -191,6 +192,15 @@ function formatDescriptor(ratio: string) {
 
 
 const STUDIO_MODELS: StudioModel[] = [
+  {
+    key: "retro-ps2",
+    label: "Retro PS2",
+    kind: "image",
+    blurb: "Our own style — any prompt, rendered as a 2002 game",
+    recommended: true,
+    resolutions: [],
+    supportsAspectRatio: true,
+  },
   {
     key: "nano-banana-pro",
     label: "Nano Banana Pro",
@@ -907,12 +917,17 @@ function ReferenceCard({
   );
 }
 
-export default function GenerationStudio() {
+/**
+ * `initialModel` lets a dedicated route open the studio already set to one model — /app/lab/retro
+ * is the same generator pointed at Retro PS2. A separate page would have meant a second copy of
+ * upload, polling, history, reroll and download, all of which already work here.
+ */
+export default function GenerationStudio({ initialModel }: { initialModel?: StudioModelKey } = {}) {
   const isMadden = useLocation().pathname.startsWith("/maddenai");
   const Shell = isMadden ? MaddenAIShell : SiteShell;
   galleryPerfRender(); // GS-PERF9 dev-only render counter
 
-  const [modelKey, setModelKey] = useState<StudioModelKey>("nano-banana-pro");
+  const [modelKey, setModelKey] = useState<StudioModelKey>(initialModel ?? "nano-banana-pro");
   const [modelOpen, setModelOpen] = useState(false);
   const [prompt, setPrompt] = useState("");
   /** Shot plan read from a loaded generation (never regenerated here). */
