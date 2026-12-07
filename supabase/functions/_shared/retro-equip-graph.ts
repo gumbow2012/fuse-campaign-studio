@@ -110,7 +110,35 @@ export const RETRO_FRESH_CHARACTER =
   "character built from the scene: face, hair, skin, build, age, clothing and footwear all come " +
   "from what the scene says. Where the scene does not say, choose them freshly for this picture, " +
   "so that the people here read as different individuals, differently dressed, from anyone " +
-  "appearing in reference image 1.";
+  "appearing in reference image 1. " +
+  "Decide each person's clothing and footwear from the scene's own place, weather, hour and " +
+  "activity: dress them as someone who belongs in that setting, doing that thing, at that time " +
+  "of day would be dressed, down to the shoes.";
+
+/**
+ * Why the sentence above needed a second half (MEASURED 2026-12-07, evening).
+ *
+ * The first half shipped with the character fix and WORKED for identity: the anchor's woman — her
+ * face, her twists, her hoops — appears in none of the ten person-bearing prompts of the 117-frame
+ * re-sweep. Her OUTFIT kept arriving: olive cargo trousers and chunky white sneakers on roughly
+ * six or seven of ten generated people, on bodies that were otherwise new.
+ *
+ * Note what that rules out. "Differently dressed" was already in the text, and lost. So this is
+ * not a missing denial, and adding a stronger one ("not cargo trousers, not white sneakers") would
+ * be the fourth losing denial on this feature — and would name the exact garments we do not want,
+ * into a model that reads a named garment as a garment.
+ *
+ * The real gap is the same vacuum this file keeps rediscovering, one level down. "Choose them
+ * freshly" says the choice is the model's but never says what to choose FROM, and the only picture
+ * in the call is the anchor. Silence about a source resolves to the image on hand every time.
+ *
+ * So name a source that is not the anchor. Place, weather, hour and activity are all things the
+ * user's own prompt already supplies, which makes the clothing vary with the scene the way it
+ * should — a taqueria at noon and a club queue at midnight now have different reasons to dress
+ * someone, instead of both defaulting to what the anchor happened to wear. Same move as
+ * NEUTRAL_SETTING for place and RETRO_FRESH_CHARACTER for identity: fill the vacuum, never
+ * argue with it.
+ */
 
 /**
  * The style lock for a call that sends the ANCHOR AND NOTHING ELSE — the free-prompt still

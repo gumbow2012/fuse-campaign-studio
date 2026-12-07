@@ -484,6 +484,31 @@ export function castOverlap(a: CastMember, b: CastMember) {
  * A costume carried over WITHOUT the hairstyle is not a reused character and does not fail the
  * frame — but it is still worth seeing, so it shows up in `traits` either way.
  */
+/**
+ * !! DO NOT QUOTE THIS DETECTOR'S OUTPUT. IT FAILS ITS POSITIVE CONTROL. !!
+ *
+ * Grade the anchor AGAINST ITSELF and this returns false. Identical image, so it must return
+ * true; it does not. Measured 2026-12-07, and Kade's call that day was to stop here rather than
+ * spend a fourth deploy on it, so the field stays wired but is NOT evidence of anything. A
+ * `character_copied: false` from this build means "the check did not fire", never "no character
+ * was copied". Human spot-checks of the person-bearing frames are the actual gate.
+ *
+ * The cause is visible in the control output: the anchor vs itself matched on hair ALONE
+ * (['dreadlock','dread','loc'] — three whitelist tokens all inside the one word "dreadlocks"),
+ * with nothing from top, bottoms or accessories. `describeCast` runs once per image, so the
+ * anchor and the frame get INDEPENDENTLY WORDED descriptions and the same garment comes back as
+ * "olive cargo trousers" in one call and "green baggy pants" in the next: no shared token. Only
+ * hairstyle survives, because that vocabulary is stable. One slot, threshold three, never fires.
+ *
+ * The unit tests in retro-cast_test.ts pass 5/5 and did not catch this, because the fixtures are
+ * hand-written and richer than what the live model returns. That is a flaw in the calibration,
+ * not in the comparison.
+ *
+ * The untried design, if this is ever picked up: ONE call holding BOTH images, describing each
+ * frame's cast in the same response, so the wording stays consistent inside a single completion
+ * (ideally with fixed per-slot enums). Cheaper than two calls, and still not an identity question
+ * so the face-matching guardrail stays clear. Re-run the control before believing a number.
+ */
 export const castIsReused = (o: ReturnType<typeof castOverlap>) => o.hairShared && o.count >= 3;
 
 export type RetroIdentity = {
