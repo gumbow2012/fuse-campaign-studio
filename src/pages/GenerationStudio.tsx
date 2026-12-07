@@ -1137,7 +1137,7 @@ function ReferenceCard({
  * upload, polling, history, reroll and download, all of which already work here.
  */
 export default function GenerationStudio(
-  { initialModel, variant = "v2" }:
+  { initialModel, variant = "classic" }:
   { initialModel?: StudioModelKey; variant?: "classic" | "v2" } = {},
 ) {
   const isMadden = useLocation().pathname.startsWith("/maddenai");

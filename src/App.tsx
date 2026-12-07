@@ -168,7 +168,13 @@ const App = () => (
             <Route path="/preview/fuse-originals" element={<FuseOriginalsPreviewPage />} />
             {/* Mega-nav draft. Unlinked; the real header in SiteShell is untouched. */}
             <Route path="/preview/nav" element={<NavPreviewPage />} />
-            {/* v2 is the default studio now; these two are the compare/rollback pair. */}
+            {/*
+              ROLLED BACK 2026-12-07, same day it shipped. v2 was made the default this
+              morning and Kade hit it immediately: "u removed so many features like the add
+              references, recreate, u cant even click on stuff now". Classic is the default
+              again while v2 is fixed — it is the shell that has every control. v2 stays
+              reachable at /preview/studio so the gap can be closed against the real thing.
+            */}
             <Route path="/preview/studio" element={<CustomerRoute><GenerationStudio variant="v2" /></CustomerRoute>} />
             <Route path="/preview/studio-classic" element={<CustomerRoute><GenerationStudio variant="classic" /></CustomerRoute>} />
             <Route path="/oauth/consent" element={<OAuthConsentPage />} />
