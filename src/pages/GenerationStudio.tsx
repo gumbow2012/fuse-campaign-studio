@@ -1137,7 +1137,7 @@ function ReferenceCard({
  * upload, polling, history, reroll and download, all of which already work here.
  */
 export default function GenerationStudio(
-  { initialModel, variant = "classic" }:
+  { initialModel, variant = "v2" }:
   { initialModel?: StudioModelKey; variant?: "classic" | "v2" } = {},
 ) {
   const isMadden = useLocation().pathname.startsWith("/maddenai");
@@ -2255,8 +2255,10 @@ export default function GenerationStudio(
    * cyan (--electric-blue / --electric-cyan) — the layout is borrowed, the palette
    * is not.
    *
-   * NOT ported: Higgsfield's "4/4" batch stepper. FUSE has no batch-count state and
-   * generates one at a time; inventing one would change what a click costs.
+   * This is the DEFAULT shell as of 2026-12-07. "classic" is kept reachable at
+   * /preview/studio-classic only as a rollback and a side-by-side; nothing links to it.
+   * Delete it once v2 has run a while without complaint — but delete it, do not let the
+   * two drift, because both branches quote the price of a click.
    */
   if (variant === "v2") {
     const chipClass =
