@@ -381,18 +381,34 @@ type GenerationQuality = {
 /**
  * THE NOTICE IS OFF. Measured, not assumed — read this before turning it on.
  *
- * The grader was run twice over the same 16 Poly clips on 2026-12-07 (8 from before the
- * text-to-video drift fix, 8 from after, same 8 scenes in each batch). Results:
+ * The grader was run THREE times over the same 16 Poly clips on 2026-12-07 (8 from before the
+ * text-to-video drift fix, 8 from after, same 8 scenes in each batch; 48 gradings in total, the
+ * third run through the real production path). Results:
  *
- *   • the pass/fail verdict FLIPPED on 4 of the 16 clips between the two runs, on byte-identical
- *     input. Scores moved by a mean of 5.1 points and as much as 14, while the pass threshold
- *     discriminates at 1 point (58 passes, 57 fails). The verdict is score noise, not a reading;
- *   • it did not separate the batches: 6/8 vs 6/8 on the first run, 4/8 vs 4/8 on the second,
- *     where the whole point of the drift fix was that the second batch is better;
- *   • `drifts` returned false on all 16 clips in BOTH runs — including 8 hand-observed to smooth
- *     into a modern render in their final second. Anchoring the drift question to the clip's own
- *     first second instead of an opening-frame image it was never given (occurrence 11 of the
- *     dangling-pointer family) did not change that. It still never fires.
+ *   • scores on identical clips spread a mean of 7.5 points across the three runs and as much
+ *     as 18, while the pass threshold discriminates at 1 point. Only 3 of 16 clips scored within
+ *     2 points of themselves all three times. The verdict is score noise, not a reading;
+ *   • it never separated the batches: 6/8 vs 6/8, then 4/8 vs 4/8, then 0/8 vs 0/8 — the last
+ *     because that run used this file's threshold of 70, which is above the grader's range;
+ *   • `drifts` returned false on all 48 gradings. Not once. Anchoring the question to the clip's
+ *     own first second instead of an opening-frame image it was never given (occurrence 11 of the
+ *     dangling-pointer family) did not change that.
+ *
+ * WHY IT MISSES, probably — this is the useful part. Extracting the first and last frame of all
+ * 8 post-fix clips and comparing them as stills found the two real failures immediately, and
+ * neither is the thing `drifts` asks about:
+ *
+ *   • the skateboarder DOES drift, but only in its subject: as the camera pushes in, the figure
+ *     gains smoothly shaded fingers, gradient denim folds and a modelled face, while the
+ *     background stays correctly flat. Asked whether "the rendering changes character", a judge
+ *     looking at the whole frame sees a scene that still mostly reads PS2, and says no;
+ *   • the basketball court never drifts at all — it is born as untextured grey geometry in frame
+ *     1 and stays that way. A start-versus-end test cannot see a clip that was wrong from the
+ *     start, however it is worded.
+ *
+ * So the likely fix is not a better sentence. It is to grade the FIRST AND LAST FRAME AS TWO
+ * STILLS rather than asking questions about a video, and to ask about the SUBJECT separately
+ * from the scene. That is also cheaper, and the existing still grader already does most of it.
  *
  * Whether the grader or the hand grades are right about any single clip is beside the point: a
  * judge that contradicts itself on a quarter of its own inputs cannot be shown to a customer. At

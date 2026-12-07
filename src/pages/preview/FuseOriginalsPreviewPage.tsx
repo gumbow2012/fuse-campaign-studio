@@ -30,15 +30,34 @@ const STILLS = [
 ];
 
 /**
- * Swapped 2026-12-07. The first two clips here came from the batch measured BEFORE the
- * text-to-video drift fix, when half of them quietly smoothed into a modern render by the last
- * second. These two are from the batch measured after, and they hold the look to the final frame
- * — which is the exact claim the copy below makes, so the page should not be making it with the
- * old clips.
+ * Swapped twice. Read this before changing a clip here, because I got it wrong the first time.
+ *
+ * 2026-12-07 (first swap): the original two clips came from the batch measured BEFORE the
+ * text-to-video drift fix. They were replaced with two from the batch measured after.
+ *
+ * 2026-12-07 (second swap, same day): one of those replacements was ALSO wrong. I had graded
+ * that batch by watching the clips, called 6 of 8 good, and picked two of the six. Then I
+ * extracted the first and last frame of all eight and looked at them side by side, which is a
+ * much harder test than watching, and the skateboarder failed it: as the camera pushes in, the
+ * subject picks up detail a PlayStation 2 asset never had — smoothly shaded fingers, gradient
+ * folds in the denim, a modelled face — while the background stays correctly flat. It drifts.
+ * It was sitting directly under the sentence "Poly holds the look to the last frame".
+ *
+ * The aggregate 6-of-8 survived that re-check; which two failed did not. The two failures are
+ * the skateboarder (late, subject-local drift) and the basketball court (not drift at all —
+ * born as untextured grey geometry in frame 1 and consistent about it).
+ *
+ * BOTH CLIPS BELOW HAVE BEEN CHECKED FRAME BY FRAME, not watched:
+ *   • taco vendor — first and last frame are the same renderer, only the taco moved;
+ *   • lowrider (post-fix cut, uploaded 2026-12-07) — same, only the camera creeps.
+ *
+ * If you swap a clip in here, extract its first and last frame and compare them. Watching a
+ * five second clip is not sufficient to support the claim this page makes; that is exactly how
+ * a drifting clip ended up here as proof that clips do not drift.
  */
 const CLIPS = [
   { file: "C7-taco-vendor.mp4", prompt: "a street vendor flipping tacos on a griddle" },
-  { file: "C8-skateboarder.mp4", prompt: "a skateboarder kickflipping over a curb" },
+  { file: "C9-lowrider-rain-postfix.mp4", prompt: "a lowrider rolling down a wet street in heavy rain" },
 ];
 
 function Prompt({ children }: { children: string }) {
@@ -154,7 +173,8 @@ export default function FuseOriginalsPreviewPage() {
           </div>
           <p className="mt-8 rounded-[14px] border border-dashed border-border bg-muted/30 p-4 text-xs leading-relaxed text-muted-foreground">
             Preview page — not linked from anywhere and marked noindex. Every image and clip above
-            is a real first-pass render at the prompt shown, no reroll, no retouching.
+            is a real first-pass render at the prompt shown, no reroll, no retouching. The two
+            clips were each checked by comparing their first and last frame, not by watching them.
           </p>
         </section>
       </div>
