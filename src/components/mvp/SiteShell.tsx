@@ -1,7 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Clapperboard, ClipboardCheck, Film, Gamepad2, Gem, Home, Inbox, Layers3, Mail, Menu, Shirt, Sparkles, Star, UserPlus, UsersRound } from "lucide-react";
+import { Home, Layers3, Mail, Menu, Star } from "lucide-react";
+import {
+  FuseAccounts, FuseBatch, FuseBrandDrop, FuseCampaignDirector, FuseCinema, FuseCreators,
+  FuseImageStudio, FuseJewelrySwap, FuseLeads, FuseMaddenMedia, FuseMessages, FuseOutfitSwap,
+  FuseOutputAudit, FuseRetro, FuseTemplates,
+} from "@/components/icons/fuse-nav-icons";
+import type { FuseNavIcon } from "@/components/icons/fuse-nav-icons";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -114,26 +120,26 @@ export default function SiteShell({ children }: { children: ReactNode }) {
   const toolLinks: Array<{
     to: string;
     label: string;
-    icon: typeof Layers3;
+    icon: FuseNavIcon;
     featureKey?: FeatureKey;
     badge?: number;
   }> = [
-    ...(isAdmin ? [{ to: "/admin/messages", label: "Messages", icon: Inbox, badge: unreadMessages }] : []),
-    ...(isAdmin ? [{ to: "/admin/users", label: "Accounts", icon: UsersRound }] : []),
-    ...(isAdmin ? [{ to: "/admin/leads", label: "Leads", icon: UserPlus }] : []),
+    ...(isAdmin ? [{ to: "/admin/messages", label: "Messages", icon: FuseMessages, badge: unreadMessages }] : []),
+    ...(isAdmin ? [{ to: "/admin/users", label: "Accounts", icon: FuseAccounts }] : []),
+    ...(isAdmin ? [{ to: "/admin/leads", label: "Leads", icon: FuseLeads }] : []),
 
-    { to: "/admin/templates", label: "Admin Templates", icon: Layers3 },
-    { to: "/app/lab/studio", label: "Image Studio", icon: Sparkles },
-    { to: "/app/lab/retro", label: "Retro PS2", icon: Gamepad2 },
-    { to: "/app/lab/batch", label: "Batch Studio", icon: Layers3 },
-    { to: "/app/brand-drop", label: "Brand Drop", icon: Film },
-    { to: "/app/lab/cinema", label: "Cinema Studio", icon: Clapperboard, featureKey: "cinema_studio" },
-    { to: "/app/lab/madden-media", label: "Madden Media Studio", icon: Film },
-    { to: "/app/lab/campaign-director", label: "Campaign Director", icon: Clapperboard },
-    { to: "/app/lab/outfit-swap", label: "Outfit Swap", icon: Shirt },
-    { to: "/app/lab/jewelry-swap", label: "Jewelry Swap", icon: Gem },
-    { to: "/admin/audits", label: "Output Audit", icon: ClipboardCheck },
-    ...(isAdmin ? [{ to: "/admin/creators", label: "Creators", icon: UsersRound }] : []),
+    { to: "/admin/templates", label: "Admin Templates", icon: FuseTemplates },
+    { to: "/app/lab/studio", label: "Image Studio", icon: FuseImageStudio },
+    { to: "/app/lab/retro", label: "Retro PS2", icon: FuseRetro },
+    { to: "/app/lab/batch", label: "Batch Studio", icon: FuseBatch },
+    { to: "/app/brand-drop", label: "Brand Drop", icon: FuseBrandDrop },
+    { to: "/app/lab/cinema", label: "Cinema Studio", icon: FuseCinema, featureKey: "cinema_studio" },
+    { to: "/app/lab/madden-media", label: "Madden Media Studio", icon: FuseMaddenMedia },
+    { to: "/app/lab/campaign-director", label: "Campaign Director", icon: FuseCampaignDirector },
+    { to: "/app/lab/outfit-swap", label: "Outfit Swap", icon: FuseOutfitSwap },
+    { to: "/app/lab/jewelry-swap", label: "Jewelry Swap", icon: FuseJewelrySwap },
+    { to: "/admin/audits", label: "Output Audit", icon: FuseOutputAudit },
+    ...(isAdmin ? [{ to: "/admin/creators", label: "Creators", icon: FuseCreators }] : []),
   ];
   const [billingCorrectionNotice, setBillingCorrectionNotice] = useState<BillingCorrectionNotice | null>(null);
   const accountLabel = isAdmin ? "Admin account" : "Account";
