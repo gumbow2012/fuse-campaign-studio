@@ -126,7 +126,7 @@ const FLAT: Item[] = [
 
 const triggerClass =
   // [&>svg]:hidden kills shadcn's chevron. Kade said no icons, and Higgsfield's own top row has none.
-  "[&>svg]:hidden font-display text-[11px] font-semibold uppercase tracking-[0.18em] text-foreground/70 transition-colors hover:text-[hsl(var(--electric-cyan))] data-[state=open]:text-[hsl(var(--electric-cyan))]";
+  "[&>svg]:hidden whitespace-nowrap font-display text-[11px] font-semibold uppercase tracking-[0.18em] text-foreground/70 transition-colors hover:text-[hsl(var(--electric-cyan))] data-[state=open]:text-[hsl(var(--electric-cyan))]";
 
 export default function MegaNav({ className }: { className?: string }) {
   return (
