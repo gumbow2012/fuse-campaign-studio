@@ -12,11 +12,11 @@ import { track } from "@/lib/analytics/track";
  * browsing belongs here, on a page anyone can load without an account; the studios go back to
  * being studios.
  *
- * ASSET RULE, same as RetroPolySection: every clip below is a real FUSE output already in
- * public/template-previews. The Image spotlight deliberately has NO image grid — there are no
- * real stills in the repo to put in one, and a section whose whole job is to show what the
- * model makes cannot open with a picture the model did not make. Add a grid here the day
- * there are real stills to fill it, not before.
+ * ASSET RULE, same as RetroPolySection: every clip and still below is a real model output —
+ * the clips are FUSE runs in public/template-previews, the stills are nano-banana-pro outputs
+ * generated for this grid and harvested into public/image-showcase. A section whose whole job
+ * is to show what the model makes cannot open with a picture the model did not make. If you
+ * add a tile, generate it; never borrow a client's asset, and never use stock.
  */
 
 type Tool = { label: string; to: string; note: string; badge?: "NEW" };
@@ -29,6 +29,7 @@ type Spot = {
   tools: Tool[];
   models: string[];
   clips?: Array<{ src: string; label: string }>;
+  shots?: Array<{ src: string; label: string }>;
 };
 
 const VIDEO: Spot = {
@@ -67,13 +68,19 @@ const IMAGE: Spot = {
     { label: "Batch Studio", to: "/app/lab/batch", note: "The whole shot list at once" },
   ],
   models: ["Nano Banana Pro", "GPT Image 2", "Seedream 5.0 Flash", "Seedream v4", "Retro PS2"],
+  shots: [
+    { src: "/image-showcase/cap-plinth.webp", label: "Image Studio" },
+    { src: "/image-showcase/hoodie-worn.webp", label: "Outfit Swap" },
+    { src: "/image-showcase/chain-neck.webp", label: "Jewelry Studio" },
+    { src: "/image-showcase/batch-angles.webp", label: "Batch Studio" },
+  ],
 };
 
 function Spotlight({ spot, flip }: { spot: Spot; flip?: boolean }) {
   return (
     <section className="container border-t border-white/10 py-12 lg:py-14">
       <div
-        className={`grid items-start gap-10 ${spot.clips ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]" : ""}`}
+        className={`grid items-start gap-10 ${spot.clips || spot.shots ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]" : ""}`}
       >
         <div className={flip ? "lg:order-2" : undefined}>
           <p className="font-display text-[10.5px] font-bold uppercase tracking-[0.3em] text-[hsl(var(--electric-cyan))]">
@@ -150,6 +157,24 @@ function Spotlight({ spot, flip }: { spot: Spot; flip?: boolean }) {
                   muted
                   playsInline
                   // Decorative: the copy beside it carries the meaning.
+                  aria-hidden="true"
+                  className="aspect-[9/16] w-full object-cover"
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {spot.shots ? (
+          <ul className={`grid grid-cols-2 gap-3 ${flip ? "lg:order-1" : ""}`}>
+            {spot.shots.map((shot) => (
+              <li key={shot.src} className="overflow-hidden rounded-xl border border-white/10 bg-black/40">
+                <img
+                  src={shot.src}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  // Decorative: the tool list beside it names each one.
                   aria-hidden="true"
                   className="aspect-[9/16] w-full object-cover"
                 />
