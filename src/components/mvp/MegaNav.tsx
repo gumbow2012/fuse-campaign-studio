@@ -157,13 +157,14 @@ const triggerClass =
   // [&>svg]:hidden kills shadcn's chevron. Kade said no icons, and Higgsfield's top row has none.
   "[&>svg]:hidden whitespace-nowrap font-display text-[10.5px] font-semibold uppercase tracking-[0.11em] text-foreground/70 transition-colors hover:text-[hsl(var(--electric-cyan))] data-[state=open]:text-[hsl(var(--electric-cyan))]";
 
+/**
+ * Was `hidden xl:block`, which meant it vanished under 1280 — the exact width Kade browses
+ * at, so the "use images / examples" he asked for were invisible on his own screen. The
+ * panel only renders at lg+ and is min(880px, 92vw) wide, which fits two columns plus this
+ * 208px example at 1024.
+ */
 function PanelFeature({ feature }: { feature: Feature }) {
   return (
-    {/*
-      Was xl:block, which meant it vanished under 1280 — the exact width Kade browses at, so
-      the "use images / examples" he asked for were invisible to him. The panel itself only
-      renders at lg+ and is min(880px, 92vw) wide, which fits two columns plus this at 1024.
-    */}
     <div className="w-[208px] shrink-0">
       <div className="overflow-hidden rounded-xl border border-white/10 bg-black/40">
         <video
