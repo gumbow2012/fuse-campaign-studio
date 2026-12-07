@@ -41,6 +41,24 @@ verify_jwt = false
 [functions.retro-engine]
 verify_jwt = false
 
+# Audited 2026-12-06 by probing all 111 deployed functions unauthenticated and classifying by
+# response BODY, not status code — a 401 can come from the gateway or from the function's own
+# auth check, and sixteen functions here return their own 401 while the gateway passes them
+# through. The gateway's own rejection is the only one carrying "UNAUTHORIZED_NO_AUTH_HEADER".
+#
+# Result: 109 of 111 matched their declaration. The 34 functions with no entry are all gated,
+# which is correct — the default is JWT on, so silence is safe for them and they were left
+# alone. These two were the only mismatch: no entry, yet the gateway lets them through, so
+# their open state lived only in deploy history and the next bulk deploy would have closed it
+# and broken the runner. Both gate themselves with hasValidRunnerCode, the same shared-code
+# check as retro-engine and the five other runner functions already declared false here, so
+# false matches both what is deployed and what the rest of that group does.
+[functions.archive-reference-assets]
+verify_jwt = false
+
+[functions.sync-weavy-template]
+verify_jwt = false
+
 [functions.start-template-run]
 verify_jwt = false
 

@@ -113,6 +113,7 @@ import CustomizeWorkflowPage from "@/pages/mvp/CustomizeWorkflowPage";
 import ContestsPage from "@/pages/mvp/ContestsPage";
 import Referrals from "@/pages/Referrals";
 import CroPreviewPage from "@/pages/preview/CroPreviewPage";
+import FuseOriginalsPreviewPage from "@/pages/preview/FuseOriginalsPreviewPage";
 import OAuthConsentPage from "@/pages/OAuthConsentPage";
 
 import CreatorOnboarding from "@/pages/app/creator/CreatorOnboarding";
@@ -162,6 +163,8 @@ const App = () => (
             <Route path="/welcome" element={<PaymentReturnPage />} />
             {/* Hidden, unlinked, noindex CRO preview. Public pages are untouched. */}
             <Route path="/preview/cro" element={<CroPreviewPage />} />
+            {/* Unlinked on purpose — plan item 5, awaiting Kade before anything points at it. */}
+            <Route path="/preview/fuse-originals" element={<FuseOriginalsPreviewPage />} />
             <Route path="/oauth/consent" element={<OAuthConsentPage />} />
 
             <Route path="/contact" element={<ContactPage />} />

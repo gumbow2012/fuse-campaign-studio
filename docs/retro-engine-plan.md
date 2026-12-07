@@ -152,12 +152,64 @@ not an engine one, and it should wait until 1 and 2 are closed so the examples a
 
 ---
 
+## 0. THE DEPLOY ACTION HAS BEEN DEAD FOR SEVEN WEEKS — blocks 1, 2 and 3 going live
+
+Found 2026-12-07 while verifying that items 1-3 had actually deployed. They had not.
+
+`.github/workflows/deploy-supabase-functions.yml` has failed **100 runs out of the last 100**,
+back to 2026-10-19, which is as far as the API returns. Zero successes. The workflow file itself
+has not been touched since 2026-08-18, so nothing in the repo changed to break it.
+
+**Almost certainly the cause:** the workflow pins `supabase/setup-cli@v1` to `version: latest`,
+and the current CLI refuses a production mutation without `--yes`:
+
+```
+HostedMutationConsentRequiredError: Confirmation required: Deploy 1 Function
+(target: project fuse Project · production). This run can't ask because it is
+running in agent mode. Nothing was changed.
+```
+
+That is the exact error running the same command by hand today. CI has no TTY, so it fails
+identically every single time. A CLI release turned a working pipeline off silently.
+
+**What this invalidates.** Two things I said earlier today are wrong and should not be relied on:
+
+- "The `retro-engine` `verify_jwt` declaration survived a bulk redeploy." No bulk redeploy
+  happened. The probe returned 400 because nothing had changed, not because the declaration held.
+- "The MCP fixes survived the redeploy." They were live from an earlier hand-deploy and nothing
+  overwrote them.
+
+It also puts a question mark over [[main-push-reverts-edge-functions]], whose central claim is
+that every push to main redeploys all functions. The Action has not deployed anything since
+mid-October, so for that whole period main pushes cannot have been the thing reverting laptop
+deploys. Something else may do it — Lovable builds are the obvious candidate — but that is
+unverified and should not be asserted either way until someone checks.
+
+**The fix is one line**, adding `--yes` and pinning the CLI version so `latest` cannot do this
+again. **It is not applied, on purpose.** Switching it back on means every push to main — Lovable's
+included — immediately deploys all ~111 functions from main to production, after seven weeks in
+which the only deploys were by hand. Nobody knows how far main has drifted from what is live.
+That is a release-process decision with real blast radius, and it is Kade's.
+
+---
+
 ## 6. Housekeeping, low priority
 
-- **37 functions have no `config.toml` entry.** For most that is correct — they want JWT on. Do
-  not bulk-add anything. The audit needs the Supabase MCP, which returned "You do not have
-  permission" for the whole of 2026-12-06; everything that session was done with the
-  service_role key against PostgREST instead.
+- **`verify_jwt` audit — DONE 2026-12-07, 109 of 111 clean.** All 111 deployed functions were
+  probed unauthenticated and classified by response **body**, not status code: a 401 can come
+  from the gateway *or* from the function's own auth check, and sixteen functions return their
+  own 401 while the gateway passes them through. Only the gateway's rejection carries
+  `"code":"UNAUTHORIZED_NO_AUTH_HEADER"`, so that string is the classifier.
+
+  Result: 64 declared `false` are open (correct), 11 declared `true` are gated (correct), and
+  **the 34 with no entry are all gated** — the default is JWT on, so silence was safe for them
+  and they were left alone. The earlier worry about "37 undeclared functions" was mostly
+  unfounded. Two mismatches: `archive-reference-assets` and `sync-weavy-template` had no entry
+  yet the gateway passed them through, so their open state existed only in deploy history. Both
+  gate themselves with `hasValidRunnerCode`, the same shared-code check as `retro-engine` and
+  five other runner functions already declared `false`, so both are now declared `false` to
+  match what is deployed. Neither was ever exposed — the function rejects unauthenticated calls
+  itself.
 - **Tables are `fuse_templates` / `template_versions`**, not `campaign_templates`. Cost a
   wrong guess once.
 - **Template covers go in `fuse-public/system/template-covers/<template_id>/`.** Signed
