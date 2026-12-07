@@ -63,6 +63,55 @@ export const RETRO_WORLD_STYLE_ONLY = WORLD_PARTS
   .filter((_, i) => i !== ROOM_SENTENCE_INDEX)
   .join(" ");
 
+
+/**
+ * The no-text rule, rescued from WORLD_PARTS[6].
+ *
+ * Part 6 ends "Invent no text of any kind", but it OPENS with the dangling character-reference
+ * sentence, so the 12-07 morning fix dropped the whole part from the anchor-only path and took
+ * the text rule out with it. Measured the same evening: the free prompt for a logo tee came
+ * back with "STREETZ LEGEND" invented across the chest. The brand stripper removes the brand
+ * the customer typed, which leaves the garment blank and the model helpfully fills it in.
+ *
+ * Phrased for a path with no product photos: there is no supplied artwork to point at, so the
+ * licence to show wording comes from the scene text instead.
+ */
+export const RETRO_NO_INVENTED_TEXT =
+  "No lettering, wording, logo, slogan, monogram or brand mark appears anywhere in this picture " +
+  "unless the scene itself names it. Leave garments, signage and props plain rather than " +
+  "inventing graphics for them. Invent no text of any kind.";
+
+/**
+ * RETRO_WORLD keeps its exact bytes (the Outfit Equip template was validated on them and always
+ * has a person in frame), so the gate is applied by derivation in the variants that need it.
+ */
+const PEOPLE_CLAUSE = "For people, keep adult human proportions";
+const PEOPLE_CLAUSE_GATED = "If the scene calls for a person, keep adult human proportions";
+
+/**
+ * Fills the CHARACTER vacuum, exactly as NEUTRAL_SETTING fills the PLACE vacuum.
+ *
+ * MEASURED 2026-12-07, after Kade spotted it on the sweep contact sheet. The anchor pool gave
+ * every category its own frame, and `people.png` is a full-body, front-facing character sheet:
+ * twists, hoop earrings, denim jacket, olive cargo pants, chunky white sneakers. Prompts that
+ * NAME a person without DESCRIBING one — "a person", "supreme box logo tee on a model in times
+ * square" — came back as that exact woman, hoops and all, with only the garment changed.
+ *
+ * Deleting the dangling "character reference" clauses (the 12-07 morning fix) was necessary and
+ * not sufficient: it removed the instruction to copy, but left a vacuum, and the anchor is the
+ * only image in the call. An underspecified prompt has nothing else to fill from.
+ *
+ * So do not add another denial — ANCHOR_IS_STYLE_ONLY is already a denial and already loses.
+ * State positively where a person's appearance comes from. Where the scene is silent this makes
+ * "invent it" the instruction rather than leaving silence the model resolves from the picture.
+ */
+export const RETRO_FRESH_CHARACTER =
+  "Reference image 1 contributes rendering technique only. Everyone in this picture is a new " +
+  "character built from the scene: face, hair, skin, build, age, clothing and footwear all come " +
+  "from what the scene says. Where the scene does not say, choose them freshly for this picture, " +
+  "so that the people here read as different individuals, differently dressed, from anyone " +
+  "appearing in reference image 1.";
+
 /**
  * The style lock for a call that sends the ANCHOR AND NOTHING ELSE — the free-prompt still
  * path, which is every Retro PS2 generation from the Studio where the user typed a prompt and
@@ -93,13 +142,22 @@ export const RETRO_WORLD_STYLE_ONLY = WORLD_PARTS
 export const RETRO_WORLD_ANCHOR_ONLY = [
   WORLD_PARTS[0],
   // Same clause, same reason, as RETRO_WORLD_TEXT_ONLY: no character reference is sent.
-  WORLD_PARTS[1].replace(
-    " or twist strands as in the character reference",
-    ", chosen to suit the person described",
-  ),
+  // The people gate is the 12-07 evening fix: ungated, "For people, keep adult human
+  // proportions..." is a positive, detailed spec for building a person, and the prompt
+  // "nothing" duly produced one. A negative ("no person appears") loses to it; making the
+  // positive conditional is what actually works.
+  WORLD_PARTS[1]
+    .replace(
+      " or twist strands as in the character reference",
+      ", chosen to suit the person described",
+    )
+    .replace(PEOPLE_CLAUSE, PEOPLE_CLAUSE_GATED),
   WORLD_PARTS[2],
   WORLD_PARTS[4],
+  RETRO_FRESH_CHARACTER,
+  RETRO_NO_INVENTED_TEXT,
 ].join(" ");
+
 
 /**
  * The style lock for a call that sends NO images at all — Poly 2.5 text-to-video.
@@ -122,13 +180,17 @@ const TEXT_ONLY_OPENING =
 
 export const RETRO_WORLD_TEXT_ONLY = [
   TEXT_ONLY_OPENING,
-  // Geometry, minus the clause that sources hair from an image that is not sent.
-  WORLD_PARTS[1].replace(
-    " or twist strands as in the character reference",
-    ", chosen to suit the person described",
-  ),
+  // Geometry, minus the clause that sources hair from an image that is not sent, and with
+  // the people spec gated for the same reason as ANCHOR_ONLY.
+  WORLD_PARTS[1]
+    .replace(
+      " or twist strands as in the character reference",
+      ", chosen to suit the person described",
+    )
+    .replace(PEOPLE_CLAUSE, PEOPLE_CLAUSE_GATED),
   WORLD_PARTS[2],
   WORLD_PARTS[4],
+  RETRO_NO_INVENTED_TEXT,
 ].join(" ");
 const world = RETRO_WORLD;
 /**

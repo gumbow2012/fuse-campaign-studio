@@ -304,9 +304,10 @@ const GRADE_SCHEMA = {
     era: { type: "integer" },
     violations: { type: "array", items: { type: "string" } },
     subject_present: { type: "boolean" },
+    character_copied: { type: "boolean" },
     note: { type: "string" },
   },
-  required: ["geometry", "texture", "lighting", "era", "violations", "subject_present"],
+  required: ["geometry", "texture", "lighting", "era", "violations", "subject_present", "character_copied"],
 } as const;
 
 /**
@@ -342,6 +343,17 @@ const gradePrompt = (scene: string) =>
     "painterly (visible brush strokes or watercolour bleed — flat polygon shading is NOT this).",
     "An empty violations list is the normal answer for a frame that matches image 1.",
     `subject_present: true if image 2 actually shows what was asked for: "${scene}".`,
+    // Asked apart from the four axes on purpose. Those axes reward image 2 for resembling
+    // image 1 — "100 means indistinguishable" — so a copied character SCORES WELL on them.
+    // The grader could not see this failure; that is why the 12-07 sweep passed 119/119 while
+    // the anchor's woman was being reproduced wholesale. Identity is a separate question from
+    // renderer, and has to be asked as one.
+    "character_copied: the two images must share a RENDERER, never a CAST. Set this true if any",
+    "person in image 2 is recognisably the same individual as a person in image 1 — the same face,",
+    "the same hairstyle, or the same distinctive combination of garments, jewellery and footwear.",
+    `Judge this against the scene only: "${scene}". If the scene did not ask for that person,`,
+    "a resemblance is a copy and this is true. Two different people who merely share the flat",
+    "faceted art style are NOT a copy; this is about who they are, not how they are drawn.",
     "Ignore how attractive or well composed either image is.",
   ].join(" ");
 
@@ -353,6 +365,7 @@ export type RetroGrade = {
   era: number;
   violations: string[];
   subject_present: boolean;
+  character_copied: boolean;
   note: string;
   pass: boolean;
   graded: boolean;
@@ -374,7 +387,7 @@ export async function gradeRetroFrame(
 ): Promise<RetroGrade> {
   const blank: RetroGrade = {
     score: 0, geometry: 0, texture: 0, lighting: 0, era: 0,
-    violations: [], subject_present: true, note: "", pass: true, graded: false,
+    violations: [], subject_present: true, character_copied: false, note: "", pass: true, graded: false,
   };
 
   // Imported here, not at the top: it pulls Gemini from esm.sh, which would stop
@@ -396,15 +409,20 @@ export async function gradeRetroFrame(
         .filter((v) => (HARD_VIOLATIONS as readonly string[]).includes(v))
     : [];
   const subject_present = raw.subject_present !== false;
+  // Defaults FALSE, unlike subject_present: an unparseable grader must not silently assert
+  // that a frame is clean of the leak it exists to catch.
+  const character_copied = raw.character_copied === true;
 
   // Geometry and texture are the two axes a viewer actually reads as "PS2", so they carry the
   // weight. Era is the most subjective, so it carries the least.
   const score = Math.round(geometry * 0.35 + texture * 0.35 + lighting * 0.2 + era * 0.1);
 
   return {
-    score, geometry, texture, lighting, era, violations, subject_present,
+    score, geometry, texture, lighting, era, violations, subject_present, character_copied,
     note: typeof raw.note === "string" ? raw.note.slice(0, 300) : "",
-    pass: score >= RETRO_PASS_SCORE && violations.length === 0 && subject_present,
+    // character_copied is a hard fail, not a score penalty. A frame that hands the customer
+    // the anchor's person is wrong however well it is rendered.
+    pass: score >= RETRO_PASS_SCORE && violations.length === 0 && subject_present && !character_copied,
     graded: true,
   };
 }
