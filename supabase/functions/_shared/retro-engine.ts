@@ -16,7 +16,12 @@
  * (3) is what turns "usually PS2" into "always PS2". It is also the only honest way to make that
  * claim: the pass rate is measured on a fixed prompt set, not asserted.
  */
-import { RETRO_HUD_SPACE, RETRO_WORLD, RETRO_WORLD_STYLE_ONLY } from "./retro-equip-graph.ts";
+import {
+  RETRO_HUD_SPACE,
+  RETRO_WORLD,
+  RETRO_WORLD_ANCHOR_ONLY,
+  RETRO_WORLD_STYLE_ONLY,
+} from "./retro-equip-graph.ts";
 import type { AdminClient } from "./supabase-admin.ts";
 
 /** Canvas sizes. sunburst bills by pixel area, so these are also the price tiers. */
@@ -226,7 +231,7 @@ export const NEUTRAL_SETTING =
 
 export function buildRetroPrompt(
   userPrompt: string,
-  opts: { reserveHud?: boolean; keepAnchorRoom?: boolean } = {},
+  opts: { reserveHud?: boolean; keepAnchorRoom?: boolean; hasReferences?: boolean } = {},
 ) {
   const { prompt: deconflicted, removed } = stripConflicts(userPrompt);
   /**
@@ -253,7 +258,17 @@ export function buildRetroPrompt(
    * Outfit Equip template, whose scene genuinely IS that dressing room, and so the A/B that
    * justified this can be re-run on one deploy.
    */
-  const world = opts.keepAnchorRoom ? RETRO_WORLD : RETRO_WORLD_STYLE_ONLY;
+  /**
+   * Three worlds, picked by what is actually in the call. The still path sends the anchor
+   * always and the user's own references only sometimes, and the style lock's last two
+   * sentences describe those user references. With none sent they are dangling pointers that
+   * resolve to the anchor — see RETRO_WORLD_ANCHOR_ONLY for the two live frames that proved it.
+   */
+  const world = opts.keepAnchorRoom
+    ? RETRO_WORLD
+    : opts.hasReferences
+      ? RETRO_WORLD_STYLE_ONLY
+      : RETRO_WORLD_ANCHOR_ONLY;
   // A prompt with no place in it leaves a vacuum the anchor image fills. Fill it ourselves.
   const setting = !opts.keepAnchorRoom && lacksSetting(scene) ? ` ${NEUTRAL_SETTING}` : "";
   // Off by default. The template reserves HUD margins because something is composited there;

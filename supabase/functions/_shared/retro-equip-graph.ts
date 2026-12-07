@@ -64,6 +64,44 @@ export const RETRO_WORLD_STYLE_ONLY = WORLD_PARTS
   .join(" ");
 
 /**
+ * The style lock for a call that sends the ANCHOR AND NOTHING ELSE — the free-prompt still
+ * path, which is every Retro PS2 generation from the Studio where the user typed a prompt and
+ * uploaded no reference of their own.
+ *
+ * MEASURED 2026-12-07, from Kade's own two generations. "ocean with supreme..." and "supreme
+ * shirt" both came back containing the SAME man — the anchor's dreadlocked subject, his face,
+ * his hair, his jacket — in a scene that asked for neither. Same defect as RETRO_WORLD_TEXT_ONLY
+ * (occurrence 11) and the same mechanism, one step along: three sentences of the lock talk about
+ * pictures that this path does not send. Part 1 asks for "twist strands as in the character
+ * reference", part 5 is entirely about supplied product photos, and part 6 opens "The character
+ * reference supplies body, face, hair, skin and pose only."
+ *
+ * There is no character reference on this path. There are no product photos. The only image in
+ * the call is the anchor, so "the character reference" resolves to the anchor and the model does
+ * exactly what it was told: it takes body, face, hair, skin and pose from it.
+ *
+ * ANCHOR_IS_STYLE_ONLY was supposed to stop this and cannot, for the reason this file already
+ * records at the top: a positive instruction beats a negative one. "The character reference
+ * supplies body, face, hair and pose" is positive and specific; "its character must not appear"
+ * is negative and general. The negative loses. The fix is not a stronger denial — it is deleting
+ * the instruction that was never true here.
+ *
+ * Keeps the opening (the anchor IS sent, so "reference image 1" still resolves), the geometry
+ * and texture parts, and the avoid-list. Derived from WORLD_PARTS so edits to the shared style
+ * text still reach this path.
+ */
+export const RETRO_WORLD_ANCHOR_ONLY = [
+  WORLD_PARTS[0],
+  // Same clause, same reason, as RETRO_WORLD_TEXT_ONLY: no character reference is sent.
+  WORLD_PARTS[1].replace(
+    " or twist strands as in the character reference",
+    ", chosen to suit the person described",
+  ),
+  WORLD_PARTS[2],
+  WORLD_PARTS[4],
+].join(" ");
+
+/**
  * The style lock for a call that sends NO images at all — Poly 2.5 text-to-video.
  *
  * MEASURED 2026-12-06. Four of eight bare-prompt clips came back off-style (voxel, untextured

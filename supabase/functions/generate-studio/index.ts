@@ -649,7 +649,11 @@ async function startGeneration(
        */
       if (isRetro) {
         const retroAspect = isRetroAspect(aspect) ? aspect : "9:16";
-        const { prompt: retroPrompt, removed } = buildRetroPrompt(prompt);
+        // hasReferences must match what actually goes into image_urls below, or the prompt
+        // names a picture the call never sends and the model fills it in from the anchor.
+        const { prompt: retroPrompt, removed } = buildRetroPrompt(prompt, {
+          hasReferences: referenceUrls.length > 0,
+        });
         /**
          * One stored anchor, deliberately — the category anchor pool was built, deployed behind
          * an A/B flag on `retro-engine`, and MEASURED NOT TO WORK on 2026-12-06.
