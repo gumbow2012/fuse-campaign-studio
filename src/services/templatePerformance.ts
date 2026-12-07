@@ -71,6 +71,24 @@ function normalize(raw: Record<string, unknown>): TemplatePerformanceRow | null 
   };
 }
 
+/*
+ * template_performance.template_id is a uuid column. Callers hand us ApiTemplate.id,
+ * which fuseApi deliberately sets to the template NAME (it is the run key; the real
+ * uuid rides along as .templateId). PostgREST answered `in.(GRILLZZZZ,...)` with
+ * 400 invalid input syntax for type uuid on every home and studio load, and the
+ * catch below swallowed it — a permanently failing request nobody could see.
+ *
+ * Filtering to uuid-shaped ids makes that query simply not happen. It does NOT
+ * change what renders: with name ids nothing matched before and nothing matches
+ * now. Passing .templateId instead would light up the badges for real, which is a
+ * product decision (every row in the table today is verification_status DEMO, and
+ * the UI renders those as "Demo data" with ROAS/AOV) — not something to switch on
+ * from inside a bug fix.
+ */
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
 function rowTime(row: TemplatePerformanceRow) {
   const stamp = row.last_verified_at ?? row.date_end ?? row.date_start;
   if (!stamp) return 0;
@@ -85,7 +103,7 @@ function rowTime(row: TemplatePerformanceRow) {
 export async function loadTemplatePerformance(
   templateIds: string[],
 ): Promise<TemplatePerformanceMap> {
-  const ids = Array.from(new Set(templateIds.filter(Boolean).map(String)));
+  const ids = Array.from(new Set(templateIds.filter(Boolean).map(String))).filter(isUuid);
   if (!ids.length) return {};
 
   try {
@@ -259,7 +277,8 @@ export function computePerformanceRange(rows: TemplatePerformanceRow[]): Perform
 export async function loadTemplatePerformanceRows(
   templateId: string,
 ): Promise<TemplatePerformanceRow[]> {
-  if (!templateId) return [];
+  // Same uuid-vs-name trap as loadTemplatePerformance above; see the note on isUuid.
+  if (!templateId || !isUuid(templateId)) return [];
   try {
     const { data, error } = await looseTable("template_performance")
       .select("*")
