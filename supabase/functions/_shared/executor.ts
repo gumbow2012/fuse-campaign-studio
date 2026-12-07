@@ -21,8 +21,7 @@ import {
   RETRO_EQUIP_IMAGE_ENDPOINT,
   submitVideoJob,
   submitKlingVideoEditJob,
-  submitSeedanceReferenceVideoJob,
-} from "./fal.ts";
+  submitSeedanceReferenceVideoJob, providerVideoKey} from "./fal.ts";
 import { RETRO_EQUIP_RECIPE, retroEquipPrompt, retroEquipShot, retroLetteringCorrection } from "./retro-equip-graph.ts";
 import { retryRetroLettering } from "./retro-equip-qa.ts";
 import { getRetroEquipStyleGuide } from "./retro-equip-guide.ts";
@@ -94,7 +93,7 @@ async function runSeedanceMultiReference(admin: AdminClient, args: {
   const generateAudio = node.prompt_config?.generate_audio !== false;
 
   // Source-driven reconstruction must keep every approved visual reference.
-  const maxReferenceImages = model.key === "seedance-2.5" ? 30 : SEEDANCE_MAX_REFERENCE_IMAGES;
+  const maxReferenceImages = providerVideoKey(model) === "seedance-2.5" ? 30 : SEEDANCE_MAX_REFERENCE_IMAGES;
   const requestedImages = (args.imageUrls ?? []).filter(Boolean);
   if (args.videoUrls.length && requestedImages.length > maxReferenceImages) {
     throw new Error(`Choose at most ${maxReferenceImages} reference images for source-video reconstruction`);

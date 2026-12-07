@@ -81,6 +81,52 @@ const ANCHOR_IS_STYLE_ONLY = [
  * what kind of image this is, the user's scene second, framing last. Putting the user's words
  * first lets them set the medium before our rules arrive.
  */
+/**
+ * Words that put a subject somewhere. When a prompt contains none of them, it names a thing
+ * and no place — "bape hoodie", "light saber" — and the model has to invent a setting. Left
+ * alone it borrows the only setting it can see, which is the anchor image's dressing room:
+ * the vanity mirror, the grey lockers and the teal tube, all rendered perfectly on-style and
+ * therefore invisible to the grader.
+ *
+ * Found by Kade typing two words, 2026-12-06. The 60-prompt benchmark missed it completely
+ * because every one of those prompts already named a place, so the vacuum never opened.
+ */
+const PLACE_WORDS =
+  /\b(in|at|on|onto|into|outside|inside|under|beneath|over|above|atop|near|by|beside|behind|front of|past|against|through|across|between|among|along|down|up|street|road|alley|corner|shop|store|room|interior|indoors|outdoors|city|park|lot|field|beach|court|station|stop|yard|garage|kitchen|studio|rooftop|roof|background|backdrop|wall|sky|night|day|sunset|sunrise|dusk|dawn|rain|snow|fog)\b/i;
+
+/**
+ * True when the prompt names a thing but nowhere to put it.
+ *
+ * TWO conditions, not one, and the second is the safety catch. A word list can tell that
+ * "a hoodie in a garage" has a place in it, but it cannot tell that "a taqueria" IS one —
+ * so on its own it called "a lowrider rolling past a taqueria" place-free and would have
+ * appended "place the subject alone on a plain seamless backdrop" to a prompt that names a
+ * taqueria. Caught by test, 2026-12-06.
+ *
+ * The two mistakes are not symmetrical. Adding a backdrop to a prompt that already has a
+ * location contradicts the user outright; failing to add one to a bare object risks the
+ * anchor's room leaking in, which is the behaviour we had before this existed. So the gate
+ * is deliberately narrow: a bare subject only, no place word AND short enough that there is
+ * no room in it for a scene — "bape hoodie", "light saber", "chrome hearts cross pendant".
+ */
+const BARE_SUBJECT_WORDS = 5;
+
+export function lacksSetting(scene: string) {
+  const words = scene.trim().split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.length <= BARE_SUBJECT_WORDS && !PLACE_WORDS.test(scene);
+}
+
+/**
+ * Where a subject goes when the prompt does not say. A plain seamless backdrop, described in
+ * the same low-poly vocabulary as the rest of the style lock, so it reads as a deliberate
+ * product shot rather than a borrowed room.
+ */
+export const NEUTRAL_SETTING =
+  "The prompt names no location, so do not invent a room and do not borrow the one in reference image 1: " +
+  "place the subject alone on a plain seamless studio backdrop of one flat neutral colour, " +
+  "with a soft even light, a simple contact shadow beneath it, and no furniture, props, walls, " +
+  "windows, mirrors, lockers, ceiling lights or background objects of any kind.";
+
 export function buildRetroPrompt(
   userPrompt: string,
   opts: { reserveHud?: boolean; keepAnchorRoom?: boolean } = {},
@@ -103,12 +149,14 @@ export function buildRetroPrompt(
    * justified this can be re-run on one deploy.
    */
   const world = opts.keepAnchorRoom ? RETRO_WORLD : RETRO_WORLD_STYLE_ONLY;
+  // A prompt with no place in it leaves a vacuum the anchor image fills. Fill it ourselves.
+  const setting = !opts.keepAnchorRoom && lacksSetting(scene) ? ` ${NEUTRAL_SETTING}` : "";
   // Off by default. The template reserves HUD margins because something is composited there;
   // a free prompt has no HUD unless the caller says it is adding one, and reserving dead space
   // in every frame would quietly crop a third of the picture for nothing.
   const hud = opts.reserveHud ? ` ${RETRO_HUD_SPACE}` : "";
   return {
-    prompt: `${world} ${ANCHOR_IS_STYLE_ONLY} Render this scene: ${scene}. ${FRAMING}${hud}`,
+    prompt: `${world} ${ANCHOR_IS_STYLE_ONLY} Render this scene: ${scene}.${setting} ${FRAMING}${hud}`,
     removed,
     scene,
   };

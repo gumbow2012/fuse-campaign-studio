@@ -19,6 +19,7 @@ import {
   getFalQueueResult,
   getFalQueueStatus,
   getVideoModel,
+  IMAGE_MODELS,
   referenceToVideoEndpoint,
   submitFalJob,
   submitSeedanceReferenceVideoJob,
@@ -31,12 +32,14 @@ import {
   seedanceUsd,
   FAL_USD_PER_IMAGE,
   RETRO_EQUIP_IMAGE_ENDPOINT,
+  providerVideoKey,
 } from "../_shared/fal.ts";
 import {
   toPublicGenerationFailure,
 } from "../_shared/generation-failure.ts";
 import { buildRetroPrompt, isRetroAspect, RETRO_SIZES } from "../_shared/retro-engine.ts";
 import { getRetroEquipStyleGuide } from "../_shared/retro-equip-guide.ts";
+import { buildPolyPrompt } from "../_shared/retro-motion.ts";
 
 /**
  * Generation Studio: standalone prompt-to-image / prompt-to-video generations.
@@ -56,6 +59,12 @@ const USD_PER_CREDIT = 0.098;
  * one-line change. The old template path charged 210 credits for the same image.
  */
 const RETRO_IMAGE_CREDITS = 4;
+/**
+ * Poly 2.5's reference cap for the CUSTOMER. The provider allows 30 images; our style anchor is
+ * always image 1, so 29 are the user's. Keep this derived from the provider limit, not typed
+ * twice: the limit itself lives in _shared/video-reference.ts.
+ */
+const POLY_MAX_USER_REFERENCES = 29;
 const IMAGE_FALLBACK_USD = 0.15;
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -169,6 +178,29 @@ function combineFailureMessage(base: string, detail: string | null) {
  * the raw provider detail travels separately as `providerFailure` and is only
  * assembled for privileged (admin/dev) callers.
  */
+/**
+ * What the customer should see this generation was made with: our model's name.
+ *
+ * `provider_model` is the raw fal endpoint — "openai/gpt-image-2.6/sunburst/edit". Showing it
+ * named our supplier on screen and told anyone which endpoint to go buy directly. The endpoint
+ * is real and still returned to privileged accounts, who need it to debug.
+ */
+function generationModelLabel(row: any): string | null {
+  const payload = row?.input_payload ?? {};
+  const imageKey = typeof payload.image_model === "string" ? payload.image_model : "";
+  const videoKey = typeof payload.video_model === "string" ? payload.video_model : "";
+  const image = (IMAGE_MODELS as Record<string, { label: string } | undefined>)[imageKey];
+  if (image) return image.label;
+  if (videoKey) {
+    try {
+      return getVideoModel(videoKey).label;
+    } catch {
+      /* unknown key: fall through */
+    }
+  }
+  return null;
+}
+
 function serializeGeneration(row: any, privileged = false) {
   const failed = row.status === "failed";
   const rawError = failed ? (row.error_log ?? null) : null;
@@ -189,7 +221,9 @@ function serializeGeneration(row: any, privileged = false) {
     publicFailure,
     estimatedCredits: row.estimated_credits ?? null,
     estimatedCostUsd: row.estimated_cost_usd ? Number(row.estimated_cost_usd) : null,
-    providerModel: row.provider_model ?? null,
+    // Supplier endpoint for privileged accounts only; everyone else gets our model name.
+    providerModel: privileged ? (row.provider_model ?? null) : null,
+    modelLabel: generationModelLabel(row),
     requestId: row.provider_request_id ?? null,
     inputPayload: row.input_payload ?? null,
     favorited: row.favorited === true,
@@ -258,7 +292,8 @@ function serializeGenerationListItem(row: any) {
     outputType: row.output_type ?? null,
     estimatedCredits: row.estimated_credits ?? null,
     estimatedCostUsd: row.estimated_cost_usd ? Number(row.estimated_cost_usd) : null,
-    providerModel: row.provider_model ?? null,
+    providerModel: null,
+    modelLabel: generationModelLabel(row),
     favorited: row.favorited === true,
     createdAt: row.created_at ?? null,
     completedAt: row.completed_at ?? null,
@@ -423,7 +458,7 @@ async function startGeneration(
   const prompt = String(input.prompt ?? "").trim();
   const referenceUrls = collectImageUrls(input);
   const endFrameUrl = String(input.endImageUrl ?? "").trim() || undefined;
-  const anchoredSeedance25 = kind === "video" && getVideoModel(input.model).key === "seedance-2.5" && Boolean(endFrameUrl);
+  const anchoredSeedance25 = kind === "video" && providerVideoKey(getVideoModel(input.model)) === "seedance-2.5" && Boolean(endFrameUrl);
   // An explicit Seedance end image must never become its implicit starting frame.
   const startReferences = anchoredSeedance25
     ? collectImageUrls({ ...input, endImageUrl: undefined })
@@ -548,6 +583,14 @@ async function startGeneration(
             estimated_credits: RETRO_IMAGE_CREDITS,
             input_payload: {
               ...falInput,
+              /**
+               * The customer's own references only. falInput.image_urls leads with our style
+               * anchor, and the Studio renders this array as "References used" — so storing it
+               * verbatim showed every customer a thumbnail of our internal anchor labelled
+               * REF 1. Keep the anchor under its own key for debugging, out of the list.
+               */
+              image_urls: referenceUrls,
+              retro_style_guide_url: styleGuideUrl,
               image_model: imageModel.key,
               retro_aspect: retroAspect,
               retro_stripped_conflicts: removed,
@@ -647,15 +690,47 @@ async function startGeneration(
       : videoModel.aspectRatios
       ? (aspect && videoModel.aspectRatios.includes(aspect) ? aspect : VERTICAL_VIDEO_ASPECT_RATIO)
       : null;
-    const textToVideo = !startImageUrl;
+    /**
+     * Poly 2.5 is Seedance 2.5's provider contract with our style on top. Two differences from
+     * every other video model, and both have to happen before the endpoint is chosen:
+     *
+     *   1. the prompt is ours, not the user's raw text (buildPolyPrompt);
+     *   2. our style anchor is prepended as reference image 1, which means there is ALWAYS at
+     *        least one reference, so Poly never takes the text-to-video or single-image path.
+     *        The anchor spends 1 of the provider's 30 reference slots, leaving the user 29.
+     */
+    const isPoly = videoModel.key === "poly-2.5";
+    let polyPrompt: string | null = null;
+    let polyStripped: string[] = [];
+    let polyStyleGuideUrl: string | null = null;
+    if (isPoly) {
+      const built = buildPolyPrompt(prompt);
+      polyPrompt = built.prompt;
+      polyStripped = built.removed;
+      /**
+       * The anchor only goes in when the user sent at least one reference of their own. The
+       * reference-to-video endpoint needs two images minimum, so an anchor alone cannot use it
+       * — and the image-to-video endpoint would make the anchor the literal opening frame,
+       * which puts our dressing room on screen. With no references Poly is text-to-video and
+       * carries the style in the prompt alone.
+       */
+      polyStyleGuideUrl = providerReferenceUrls.length ? await getRetroEquipStyleGuide(admin) : null;
+      if (providerReferenceUrls.length > POLY_MAX_USER_REFERENCES) {
+        throw new Error(
+          `Poly 2.5 takes up to ${POLY_MAX_USER_REFERENCES} reference images (one slot is our style anchor) \u2014 you sent ${providerReferenceUrls.length}`,
+        );
+      }
+    }
+    const videoPrompt = polyPrompt ?? prompt;
+    const textToVideo = isPoly ? !polyStyleGuideUrl : !startImageUrl;
     /**
      * Multi-reference Seedance must go to the reference-to-video endpoint —
      * the image-to-video endpoint only accepts a single image_url, so REF 2..N
      * were silently dropped. Reference order is preserved as given.
      * Explicit Seedance 2.5 start/end anchors instead use image-to-video.
      */
-    const multiReference =
-      !textToVideo && !anchoredSeedance25 && videoModel.supportsMultiReference === true && referenceUrls.length >= 2;
+    const multiReference = (isPoly && !textToVideo) ||
+      (!textToVideo && !anchoredSeedance25 && videoModel.supportsMultiReference === true && referenceUrls.length >= 2);
 
     let endpointId = textToVideo
       ? textToVideoEndpoint(videoModel.endpointId)
@@ -683,7 +758,7 @@ async function startGeneration(
 
     if (textToVideo) {
       payload = {
-        prompt,
+        prompt: videoPrompt,
         duration: String(duration),
         ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
         ...(resolution ? { resolution } : {}),
@@ -694,8 +769,8 @@ async function startGeneration(
     } else if (multiReference) {
       const submitted = await submitSeedanceReferenceVideoJob({
         modelKey: videoModel.key,
-        prompt,
-        imageUrls: providerReferenceUrls,
+        prompt: videoPrompt,
+        imageUrls: polyStyleGuideUrl ? [polyStyleGuideUrl, ...providerReferenceUrls] : providerReferenceUrls,
         duration,
         ...(resolution ? { resolution } : {}),
         ...(aspectRatio ? { aspectRatio } : {}),
@@ -707,7 +782,7 @@ async function startGeneration(
       payload = submitted.input;
     } else {
       payload = {
-        prompt,
+        prompt: videoPrompt,
         init_image: startImageUrl,
         ...(endFrameUrl ? { end_frame_image: endFrameUrl } : {}),
         duration,
@@ -719,7 +794,7 @@ async function startGeneration(
         ? ((await resolveExecutionUrl(admin, endFrameUrl)) as string)
         : endFrameUrl;
       requestId = await submitVideoJob({
-        prompt,
+        prompt: videoPrompt,
         initImageUrl: providerStartImageUrl,
         ...(providerEndFrameUrl ? { endFrameUrl: providerEndFrameUrl } : {}),
         modelKey: videoModel.key,
@@ -740,7 +815,19 @@ async function startGeneration(
         provider_request_id: requestId,
         estimated_cost_usd: estimatedCostUsd,
         estimated_credits: creditsFromUsd(estimatedCostUsd),
-        input_payload: { ...payload, video_model: videoModel.key },
+        input_payload: {
+          ...payload,
+          video_model: videoModel.key,
+          /**
+           * The customer's own references only. On Poly 2.5 payload.image_urls leads with our
+           * style anchor, and the Studio renders this array as "References used" \u2014 storing it
+           * verbatim would show every customer a thumbnail of our internal anchor as REF 1.
+           */
+          ...(polyStyleGuideUrl
+            ? { image_urls: referenceUrls, retro_style_guide_url: polyStyleGuideUrl }
+            : {}),
+          ...(polyStripped.length ? { retro_stripped_conflicts: polyStripped } : {}),
+        },
       })
       .eq("id", inserted.id)
       .select("*")

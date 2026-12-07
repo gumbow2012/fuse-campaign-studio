@@ -668,7 +668,8 @@ export type VideoModelKey =
   | "kling-o3-pro-video-edit"
   | "seedance-2.0"
   | "seedance-2.0-fast"
-  | "seedance-2.5";
+  | "seedance-2.5"
+  | "poly-2.5";
 
 export type VideoModelDefinition = {
   key: VideoModelKey;
@@ -692,7 +693,23 @@ export type VideoModelDefinition = {
   fallbackUsdPerSecond?: number;
   /** True when the model has a reference-to-video endpoint accepting many images. */
   supportsMultiReference?: boolean;
+  /**
+   * The model whose PROVIDER CONTRACT this one uses, when it is not itself.
+   * Poly 2.5 is Seedance 2.5 underneath: same endpoints, same payload, same reference
+   * limits, same price. Only the prompt differs. Everything that asks "is this Seedance
+   * 2.5?" must ask providerVideoKey(), never model.key, or Poly 2.5 silently falls back
+   * to the 2.0 contract — 9 references instead of 30, and the wrong endpoint.
+   */
+  providerKey?: VideoModelKey;
 };
+
+/** The key whose provider contract applies. See VideoModelDefinition.providerKey. */
+export function providerVideoKey(model: VideoModelDefinition | VideoModelKey | string): string {
+  if (typeof model === "string") {
+    return (VIDEO_MODELS as Record<string, VideoModelDefinition | undefined>)[model]?.providerKey ?? model;
+  }
+  return model.providerKey ?? model.key;
+}
 
 export const DEFAULT_VIDEO_MODEL: VideoModelKey = "kling-3.0-pro";
 
@@ -794,6 +811,29 @@ export const VIDEO_MODELS: Record<VideoModelKey, VideoModelDefinition> = {
     supportsMultiReference: true,
   },
 
+  /**
+   * Poly 2.5 — the PS2 look, in motion.
+   *
+   * Seedance 2.5 underneath, exactly as Retro PS2 is gpt-image-2.6 underneath: identical
+   * endpoints, payload, 30-image reference limit and price. What makes it a different model
+   * is the prompt — the style lock, the anchor frame and the drift guards in retro-motion.ts.
+   * A caller cannot reach this look by selecting Seedance 2.5; the prompt construction IS
+   * the model.
+   */
+  "poly-2.5": {
+    key: "poly-2.5",
+    providerKey: "seedance-2.5",
+    endpointId: "bytedance/seedance-2.5/image-to-video",
+    label: "Poly 2.5",
+    family: "seedance",
+    supportsAudio: true,
+    durationRange: { min: 4, max: 30 },
+    resolutions: ["480p", "720p", "1080p"],
+    aspectRatios: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
+    fallbackUsdPerSecond: 0.473,
+    supportsMultiReference: true,
+  },
+
 };
 
 export function resolveVideoModelKey(value: unknown): VideoModelKey {
@@ -876,11 +916,11 @@ export function buildVideoModelInput(
   return {
     prompt: clampVideoPrompt(args.prompt),
     image_url: args.imageUrl,
-    ...(model.key === "seedance-2.5" && args.endFrameUrl ? { end_image_url: args.endFrameUrl } : {}),
+    ...(providerVideoKey(model) === "seedance-2.5" && args.endFrameUrl ? { end_image_url: args.endFrameUrl } : {}),
     duration,
     resolution,
     // Seedance 2.5 image-to-video derives the aspect ratio from the opening frame.
-    aspect_ratio: model.key === "seedance-2.5" ? "auto" : aspectRatio,
+    aspect_ratio: providerVideoKey(model) === "seedance-2.5" ? "auto" : aspectRatio,
     generate_audio: args.generateAudio !== false,
   };
 }
@@ -969,7 +1009,8 @@ export function referenceVideoResolutions(endpointId: string) {
 
 /** Map a Seedance model key to its reference-to-video endpoint. */
 export function referenceToVideoEndpoint(modelKey: unknown) {
-  const key = typeof modelKey === "string" ? modelKey.trim() : "";
+  const raw = typeof modelKey === "string" ? modelKey.trim() : "";
+  const key = providerVideoKey(raw);
   if (key === "seedance-2.5") return SEEDANCE_25_REFERENCE_TO_VIDEO;
   return key === "seedance-2.0-fast"
     ? SEEDANCE_FAST_REFERENCE_TO_VIDEO
@@ -996,7 +1037,7 @@ export function buildSeedanceReferenceInput(args: {
     throw new Error(`${model.label} does not support multi-reference video`);
   }
 
-  const { images: urls, videos } = validateReferenceUrls(args.imageUrls ?? [], args.videoUrls, model.key);
+  const { images: urls, videos } = validateReferenceUrls(args.imageUrls ?? [], args.videoUrls, providerVideoKey(model));
 
   const endpointId = referenceToVideoEndpoint(model.key);
   const duration = String(clampSeedanceDuration(args.duration ?? 5, model));
@@ -1025,7 +1066,7 @@ export function buildSeedanceReferenceInput(args: {
     resolution,
     aspect_ratio: aspectRatio,
     generate_audio: args.generateAudio !== false,
-    ...(model.key === "seedance-2.5" && args.highQuality ? { task: "reference", bitrate_mode: "high", codec: "H264" } : {}),
+    ...(providerVideoKey(model) === "seedance-2.5" && args.highQuality ? { task: "reference", bitrate_mode: "high", codec: "H264" } : {}),
   };
 
   return { endpointId, input };

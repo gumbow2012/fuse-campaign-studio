@@ -20,6 +20,7 @@
  * modern footage of a game-looking set. Six moves cover what that hardware actually did.
  */
 import { RETRO_WORLD_STYLE_ONLY } from "./retro-equip-graph.ts";
+import { lacksSetting, NEUTRAL_SETTING, stripConflicts } from "./retro-engine.ts";
 import type { AdminClient } from "./supabase-admin.ts";
 
 /** Named camera moves a PlayStation 2 game could actually perform. */
@@ -105,6 +106,57 @@ const HOLD = [
   // catches it after the clip is paid for.
   "If the subject is an object rather than a person, it must not change either: hold its exact colour, shape, logo, lettering, material and position, keep every part of it in the same state it is in at the start — open stays open, closed stays closed — and do not add or remove any item from the shot.",
 ].join(" ");
+
+/* --------------------------------------------------------------- Poly 2.5 */
+
+/**
+ * Poly 2.5's reference clause.
+ *
+ * Not ANCHOR_IS_STYLE_ONLY (the still path's) and not ANCHOR_LOCATION_IS_NOT_THE_SCENE (the
+ * template clip path's). Both of those end by saying the picture contains only what the prompt
+ * describes, which is right when the ONLY reference is our anchor. On Poly 2.5 references
+ * 2..N are the customer's own subjects and they are required to appear — so this version
+ * excludes the anchor's content specifically, and admits everything after it.
+ */
+const POLY_REFERENCES = [
+  "Reference image 1 is supplied only as an example of how to render: its polygon density, texture resolution, lighting and overall finish.",
+  "Its character, face, clothing, pose, location, props and any wording on it are not part of this shot and must not appear anywhere in the clip.",
+  "Every reference image after the first is the real subject matter: keep those subjects as they are and build the shot from them.",
+].join(" ");
+
+/**
+ * Poly 2.5's anti-drift clause. Same job as HOLD, different anchor: HOLD is written for a clip
+ * that starts from one graded still of ours ("as it appears in the opening frame"), which Poly
+ * 2.5 has no equivalent of — it is reference-to-video, with no first frame we authored. So the
+ * look is pinned to itself across the clip rather than to a frame.
+ */
+const POLY_HOLD = [
+  "Hold that rendering for the whole clip: the polygon counts stay as low, the facets stay as flat, the texture pixels stay as coarse and the lighting stays as flat and baked in the last frame as in the first.",
+  "Add no photographic detail at any point: no skin pores, no fabric fibres, no lens blur, no depth of field, no lens flare, no film grain, no motion blur.",
+  "Do not smooth, re-light, re-texture or sharpen the geometry as the shot progresses, and do not increase the apparent resolution.",
+  "Animate at a steady low frame rate with simple rigid joint rotations, the way a 2002 game engine would.",
+  "No cuts, no speed changes, no camera shake.",
+  "Hold the subject itself as well: keep its colour, shape, logo, lettering and material unchanged, keep every part of it in the state it starts in \u2014 open stays open, closed stays closed \u2014 and do not add or remove any item from the shot.",
+].join(" ");
+
+/**
+ * Poly 2.5: free-prompt PS2 video. The user writes the shot, including the camera move, and
+ * supplies up to 29 references of their own; we supply the style.
+ *
+ * Deliberately NOT buildRetroClipPrompt: that one appends a camera move from a fixed vocabulary,
+ * which is correct for the template (we choose the shot) and wrong here (the user does).
+ */
+export function buildPolyPrompt(userPrompt: string) {
+  const { prompt, removed } = stripConflicts(userPrompt);
+  const scene = prompt || "the subject from the reference images, turning slowly in place";
+  // Same vacuum as the still path: name no place and the model furnishes one from the anchor.
+  const setting = lacksSetting(scene) ? ` ${NEUTRAL_SETTING}` : "";
+  return {
+    prompt: `${RETRO_WORLD_STYLE_ONLY} ${POLY_REFERENCES} Render this shot: ${scene}.${setting} ${POLY_HOLD}`,
+    removed,
+    scene,
+  };
+}
 
 export function buildRetroClipPrompt(scene: string, motion: RetroMotion) {
   /**

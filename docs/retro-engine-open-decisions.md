@@ -70,10 +70,41 @@ been exercised by a real signed-in user (see 4). Kade's call when to flip it.
 
 ---
 
-## 4. The end-to-end path has never been run by a real signed-in user
+## 4. ~~The end-to-end path has never been run by a real signed-in user~~ — DONE for stills
 
-Everything measured so far goes through `retro-engine`, which authenticates with the lab runner
-code. The customer path is `generate-studio`, which needs a real user JWT. I will not read a
-session token out of Chrome, so this needs Kade to run one generation through the UI. Until
-that happens the credit charge, the entitlement check and the gallery write are unverified in
-production, however good the image numbers look.
+Kade ran two generations through the Studio UI on 2026-12-06. Both reached `complete` on the
+right provider with clean imagery, so the customer path — entitlement check, charge, gallery
+write — is verified for Retro PS2 stills.
+
+**Still unverified: Poly 2.5.** No clip has been generated on it. The code is deployed and
+tested, but a clip costs real money (0.473 USD/s base, so ~$2.37 for a 5s 720p clip at the
+flat rate, up to ~$3.40 at 1080p by the token maths), and the paid-generation rule means that
+is an explicit decision with a dollar cap, not something to slip into a verification pass.
+One 5s 480p clip is the cheapest honest test.
+
+---
+
+## 5. `main` still has to be merged before any frontend change ships
+
+The backend lives on branch `campaign-history`; `main` does not have it. The repo's deploy
+Action runs `supabase functions deploy` with no function name on **every** push to main, which
+redeploys all functions from main's source — so any frontend push to main before that merge
+silently reverts the retro and Poly backend to a version that does not contain it. This already
+happened once this session.
+
+Order is therefore fixed: merge `campaign-history` into main first, then ship frontend changes.
+Only Kade can open and merge it:
+https://github.com/gumbow2012/fuse-campaign-studio/pull/new/campaign-history
+
+---
+
+## 6. Poly 2.5's price is the same number as Seedance 2.5's
+
+Deliberate and unexamined. Poly bills at `fallbackUsdPerSecond: 0.473` because it *is* Seedance
+2.5 underneath, so cost parity is correct — but it is the only model on the platform whose
+prompt we author, and whether that is worth a premium (or a loss-leader discount to make it the
+default video engine) is a pricing decision, not an engineering one. Kade's call.
+
+Note the standing context: `USD_PER_CREDIT = 0.098` against packs priced at $0.0375–0.05 per
+credit means credits already recover roughly half of USD cost platform-wide. Poly inherits that,
+it does not add to it.
