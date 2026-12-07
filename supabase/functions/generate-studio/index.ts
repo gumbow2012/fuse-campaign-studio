@@ -703,10 +703,19 @@ async function startGeneration(
     let polyPrompt: string | null = null;
     let polyStripped: string[] = [];
     let polyStyleGuideUrl: string | null = null;
+    let polyBrands: string[] = [];
     if (isPoly) {
-      const built = buildPolyPrompt(prompt);
+      /**
+       * `hasReferences` has to be decided BEFORE the prompt is built, and it has to be the same
+       * condition that decides `polyStyleGuideUrl` below. Measured 2026-12-06: it was not. The
+       * prompt always described "reference image 1", and with no user references no images were
+       * sent at all, so four clips in eight drifted off-style. Both now read the one expression.
+       */
+      const hasReferences = providerReferenceUrls.length > 0;
+      const built = buildPolyPrompt(prompt, { hasReferences });
       polyPrompt = built.prompt;
       polyStripped = built.removed;
+      polyBrands = built.brands;
       /**
        * The anchor only goes in when the user sent at least one reference of their own. The
        * reference-to-video endpoint needs two images minimum, so an anchor alone cannot use it
@@ -714,7 +723,7 @@ async function startGeneration(
        * which puts our dressing room on screen. With no references Poly is text-to-video and
        * carries the style in the prompt alone.
        */
-      polyStyleGuideUrl = providerReferenceUrls.length ? await getRetroEquipStyleGuide(admin) : null;
+      polyStyleGuideUrl = hasReferences ? await getRetroEquipStyleGuide(admin) : null;
       if (providerReferenceUrls.length > POLY_MAX_USER_REFERENCES) {
         throw new Error(
           `Poly 2.5 takes up to ${POLY_MAX_USER_REFERENCES} reference images (one slot is our style anchor) \u2014 you sent ${providerReferenceUrls.length}`,

@@ -139,3 +139,98 @@ test("the poly prompt carries our style, admits the user's references, and names
   assert.match(buildPolyPrompt("bape hoodie").prompt, /plain seamless studio backdrop/);
   assert.doesNotMatch(buildPolyPrompt("bape hoodie").prompt, ROOM);
 });
+
+/* ------------------------------------------------------------------------ *
+ * Round two, 2026-12-06. Eight text-to-video clips measured 2 strong / 2
+ * partial / 4 miss while the reference path held. Cause: the prompt always
+ * described "reference image 1" even when no images were sent at all.
+ * ------------------------------------------------------------------------ */
+
+test("text-to-video never describes reference images that were not sent", () => {
+  const { prompt } = buildPolyPrompt("a lowrider rolling down a wet street in heavy rain", {
+    hasReferences: false,
+  });
+  assert.ok(
+    !/reference image 1/i.test(prompt),
+    "bare prompt still points at an anchor that is not sent",
+  );
+  assert.ok(/no reference images/i.test(prompt), "text-only path must say so explicitly");
+});
+
+test("text-to-video names the PS2 traits and rules out the four measured wrong looks", () => {
+  const { prompt } = buildPolyPrompt("a cat on a fire escape", { hasReferences: false });
+  for (const trait of ["low polygon", "低".replace("低", "low-resolution textures"), "dither", "aliased"]) {
+    assert.ok(prompt.toLowerCase().includes(trait.toLowerCase()), `missing trait: ${trait}`);
+  }
+  // The exact four failures from the measurement round.
+  for (const wrong of ["voxel", "vector illustration", "untextured mannequin", "photoreal"]) {
+    assert.ok(prompt.toLowerCase().includes(wrong), `does not rule out: ${wrong}`);
+  }
+});
+
+test("the reference path is unchanged", () => {
+  const { prompt } = buildPolyPrompt("a cat on a fire escape", { hasReferences: true });
+  assert.ok(/Reference image 1 is supplied only as an example/.test(prompt));
+  assert.ok(!/no reference images/i.test(prompt));
+  // Default must stay the reference path, so an un-updated caller cannot silently
+  // start claiming there are no references when it is sending some.
+  assert.equal(buildPolyPrompt("a cat on a fire escape").prompt, prompt);
+});
+
+/* ---------------------------------------------------------------- brands */
+
+test("third-party brand marks are removed from a bare prompt", () => {
+  const hoodie = buildRetroPrompt("a nike hoodie");
+  assert.ok(!/nike/i.test(hoodie.prompt), "nike survived into the prompt");
+  assert.ok(/a hoodie/.test(hoodie.scene));
+  assert.deepEqual(hoodie.brands, ["nike"]);
+
+  const tee = buildRetroPrompt("a supreme box logo tee");
+  assert.ok(!/supreme/i.test(tee.prompt), "supreme survived into the prompt");
+  assert.ok(/rectangular logo tee/.test(tee.scene));
+});
+
+test("brand stripping cannot mangle ordinary English", () => {
+  // The whole reason ambiguous brands are phrase-only. "gap", "champion", "palace",
+  // "supreme" and "element" are words before they are labels.
+  for (const scene of [
+    "a gap in the chain link fence",
+    "a boxing champion raising his arms",
+    "the palace gates at dusk",
+    "a supreme court building",
+    "an element of the periodic table on a poster",
+  ]) {
+    const { scene: out, brands } = buildRetroPrompt(scene);
+    assert.equal(out, scene, `mangled: ${scene}`);
+    assert.deepEqual(brands, [], `false brand hit on: ${scene}`);
+  }
+});
+
+test("a customer with their own references keeps their own brand name", () => {
+  // FUSE's customers are brands. Stripping the name off a prompt that comes with the
+  // customer's own product photo would mute the paying customer.
+  const withRefs = buildPolyPrompt("a carhartt jacket turning slowly", { hasReferences: true });
+  assert.ok(/carhartt/i.test(withRefs.prompt), "stripped a brand from a customer's own shoot");
+  assert.deepEqual(withRefs.brands, []);
+
+  const bare = buildPolyPrompt("a carhartt jacket turning slowly", { hasReferences: false });
+  assert.ok(!/carhartt/i.test(bare.prompt));
+});
+
+test("the Outfit Equip template path is left alone", () => {
+  // keepAnchorRoom is the template, whose copy we wrote. Nothing to neutralise.
+  const { brands } = buildRetroPrompt("a nike hoodie", { keepAnchorRoom: true });
+  assert.deepEqual(brands, []);
+});
+
+/* ------------------------------------------------------- the person vacuum */
+
+test("the person clause is unconditional and names the reference", () => {
+  for (const scene of ["a supreme box logo tee", "an old man with a grey beard", "a lighthouse"]) {
+    const { prompt } = buildRetroPrompt(scene);
+    assert.ok(
+      /invented fresh for this scene/.test(prompt),
+      `person clause missing on: ${scene}`,
+    );
+  }
+});

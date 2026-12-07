@@ -19,8 +19,8 @@
  * handheld whip-pan with rack focus, and a user who asks for one gets a frame that reads as
  * modern footage of a game-looking set. Six moves cover what that hardware actually did.
  */
-import { RETRO_WORLD_STYLE_ONLY } from "./retro-equip-graph.ts";
-import { lacksSetting, NEUTRAL_SETTING, stripConflicts } from "./retro-engine.ts";
+import { RETRO_WORLD_STYLE_ONLY, RETRO_WORLD_TEXT_ONLY } from "./retro-equip-graph.ts";
+import { lacksSetting, NEUTRAL_SETTING, stripBrands, stripConflicts } from "./retro-engine.ts";
 import type { AdminClient } from "./supabase-admin.ts";
 
 /** Named camera moves a PlayStation 2 game could actually perform. */
@@ -140,20 +140,73 @@ const POLY_HOLD = [
 ].join(" ");
 
 /**
+ * ROOT CAUSE, found 2026-12-06 after measuring 8 text-to-video clips: 2 strong, 2 partial,
+ * 4 outright misses (full Minecraft voxel, untextured grey mannequin, near-photoreal brick,
+ * flat vector illustration). The reference path was fine in the same session.
+ *
+ * `POLY_REFERENCES` opens "Reference image 1 is supplied only as an example of how to
+ * render" — and with no user references there IS no reference image 1. `generate-studio` only
+ * fetches the style guide when the customer supplied references, so a bare prompt went to
+ * `text-to-video` carrying three sentences about images that were never sent. The entire style
+ * lock was a pointer to nothing, which left "low poly" doing all the work alone, and "low poly"
+ * is satisfied by at least four different looks.
+ *
+ * So the text-only path needs the renderer described rather than pointed at. These are PS2
+ * hardware traits, not adjectives, and the last two sentences name the four wrong looks the
+ * measurement actually produced — the conflict strip removes those words from the *user's*
+ * prompt but nothing ever told the model not to render them.
+ */
+const POLY_TEXT_ONLY_STYLE = [
+  "There are no reference images. Render this as a real-time frame from a 2002 PlayStation 2 game, and build the look from the hardware's limits:",
+  "low polygon counts with visible flat facets, so round forms are eight- or ten-sided and silhouettes are faceted rather than smooth;",
+  "low-resolution textures that go blocky and soft up close, with visible seams where they wrap, and affine warping across large flat surfaces;",
+  "colour banding and dithering from a limited palette; hard aliased edges with no anti-aliasing; lighting baked flat into the textures with no real-time shadows or specular highlights.",
+  "Every surface carries a texture — this is a textured game render, not untextured geometry.",
+  "It is not voxel or cube-built, not a flat-shaded vector illustration, not a smooth untextured mannequin, and not a modern photoreal render.",
+].join(" ");
+
+/**
  * Poly 2.5: free-prompt PS2 video. The user writes the shot, including the camera move, and
  * supplies up to 29 references of their own; we supply the style.
  *
  * Deliberately NOT buildRetroClipPrompt: that one appends a camera move from a fixed vocabulary,
  * which is correct for the template (we choose the shot) and wrong here (the user does).
+ *
+ * `hasReferences` must match what `generate-studio` actually sends. Passing the wrong value is
+ * the bug above in reverse: describe images that are not there, or point at images and never
+ * describe the look.
  */
-export function buildPolyPrompt(userPrompt: string) {
-  const { prompt, removed } = stripConflicts(userPrompt);
-  const scene = prompt || "the subject from the reference images, turning slowly in place";
+export function buildPolyPrompt(userPrompt: string, opts: { hasReferences?: boolean } = {}) {
+  const hasReferences = opts.hasReferences !== false;
+  const { prompt: deconflicted, removed } = stripConflicts(userPrompt);
+  /**
+   * Brand names are stripped only on the bare-prompt path. With references the customer has
+   * supplied their own product and is entitled to name their own brand — see `stripBrands`.
+   */
+  const { prompt, brands } = hasReferences
+    ? { prompt: deconflicted, brands: [] as string[] }
+    : stripBrands(deconflicted);
+  const fallback = hasReferences
+    ? "the subject from the reference images, turning slowly in place"
+    : "a slow push in on the subject";
+  const scene = prompt || fallback;
   // Same vacuum as the still path: name no place and the model furnishes one from the anchor.
   const setting = lacksSetting(scene) ? ` ${NEUTRAL_SETTING}` : "";
+  /**
+   * The world block changes too, not just the reference clause. RETRO_WORLD_STYLE_ONLY opens
+   * "Recreate the rendering of reference image 1" and ends with two sentences about supplied
+   * product photos — all describing images a bare prompt never sends.
+   */
+  const world = hasReferences ? RETRO_WORLD_STYLE_ONLY : RETRO_WORLD_TEXT_ONLY;
+  const style = hasReferences ? POLY_REFERENCES : POLY_TEXT_ONLY_STYLE;
+  // NEUTRAL_SETTING also names reference image 1; harmless with one, a dangling pointer without.
+  const setting2 = hasReferences
+    ? setting
+    : setting.replace(" and do not borrow the one in reference image 1", "");
   return {
-    prompt: `${RETRO_WORLD_STYLE_ONLY} ${POLY_REFERENCES} Render this shot: ${scene}.${setting} ${POLY_HOLD}`,
+    prompt: `${world} ${style} Render this shot: ${scene}.${setting2} ${POLY_HOLD}`,
     removed,
+    brands,
     scene,
   };
 }

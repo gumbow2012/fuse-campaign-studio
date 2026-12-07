@@ -62,6 +62,36 @@ export const RETRO_WORLD = WORLD_PARTS.join(" ");
 export const RETRO_WORLD_STYLE_ONLY = WORLD_PARTS
   .filter((_, i) => i !== ROOM_SENTENCE_INDEX)
   .join(" ");
+
+/**
+ * The style lock for a call that sends NO images at all — Poly 2.5 text-to-video.
+ *
+ * MEASURED 2026-12-06. Four of eight bare-prompt clips came back off-style (voxel, untextured
+ * mannequin, near-photoreal, flat illustration) and this is the reason. Five sentences of the
+ * lock talk about pictures: it opens "Recreate the rendering of reference image 1", part 1 asks
+ * for "twist strands as in the character reference", and the last two are entirely about
+ * supplied product photos and a character reference. On text-to-video none of those images
+ * exist. The model was told to copy a rendering it could not see, and to take hair from a
+ * reference that was never sent — so it filled both in, differently each time.
+ *
+ * Keeps the three parts that describe a renderer rather than a picture (geometry, textures,
+ * the avoid-list), rewrites the opening so it asks for the look directly, and drops the two
+ * image-only sentences. Deliberately derived from WORLD_PARTS rather than retyped, so an edit
+ * to the shared geometry and texture text still reaches this path.
+ */
+const TEXT_ONLY_OPENING =
+  "Render this as an original PlayStation 2-era streetwear game screenshot from 2002–2004: a real-time frame from a game of that hardware generation, not a photograph, an illustration or a modern render.";
+
+export const RETRO_WORLD_TEXT_ONLY = [
+  TEXT_ONLY_OPENING,
+  // Geometry, minus the clause that sources hair from an image that is not sent.
+  WORLD_PARTS[1].replace(
+    " or twist strands as in the character reference",
+    ", chosen to suit the person described",
+  ),
+  WORLD_PARTS[2],
+  WORLD_PARTS[4],
+].join(" ");
 const world = RETRO_WORLD;
 /**
  * Margin reservation, not a drawn HUD: retro-equip-hud.ts composites the real one afterwards.

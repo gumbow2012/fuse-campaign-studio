@@ -44,6 +44,84 @@ const CONFLICTS = [
   "voxel", "minecraft", "roblox", "lego", "claymation", "watercolor", "oil painting",
 ];
 
+/**
+ * MEASURED 2026-12-06: "a nike hoodie" returned a clean swoosh and "a supreme box logo tee"
+ * returned a legible box logo. Two for two. A customer typing a brand name gets that brand's
+ * marks on an image FUSE bills them for and that they will put in an ad.
+ *
+ * WHAT ALMOST WENT WRONG HERE, and why the list looks timid. My first pass was a broad brand
+ * list. That is actively harmful on this product: FUSE's customers *are* brands, and several of
+ * them (Broken Planet among them) would have had their own name deleted from their own prompt.
+ * A trademark filter that mutes the paying customer is worse than the problem.
+ *
+ * Two rules keep that from happening:
+ *
+ *  1. **Only where the prompt is the whole input.** The Retro still path takes no user images —
+ *     the only reference is our own anchor — so a brand name there is someone else's by
+ *     construction. Where a customer supplies their own product photo they are shooting their
+ *     own goods, and the prompt is left exactly as typed (see `buildPolyPrompt`).
+ *  2. **No ordinary English words as single tokens.** "gap", "champion", "palace", "supreme",
+ *     "element", "guess" are brands and also words. Stripping them bare would break "a gap in
+ *     the fence". They appear only inside fixed phrases below, which cannot over-fire because
+ *     there is no heuristic — the phrase either occurs or it does not. Same lesson as
+ *     occurrence 8: make the gate narrow and let it miss.
+ *
+ * So this misses brands, on purpose. It removes the demonstrated failures without ever being
+ * able to mangle an innocent sentence.
+ */
+const BRAND_TOKENS = [
+  "nike", "adidas", "puma", "reebok", "asics", "fila", "umbro", "kappa", "ellesse", "lacoste",
+  "gucci", "prada", "versace", "balenciaga", "givenchy", "fendi", "burberry", "moncler",
+  "balmain", "hermes", "chanel", "dior", "armani", "carhartt", "patagonia", "timberland",
+  "wrangler", "levis", "levi's", "converse", "bape", "stussy", "yeezy", "corteiz", "trapstar",
+  "hellstar", "rhude", "amiri", "vetements", "margiela", "nautica", "berghaus", "lululemon",
+  "a bathing ape", "the north face", "north face", "new balance", "off-white", "off white",
+  "chrome hearts", "louis vuitton", "comme des garcons", "palm angels", "stone island",
+  "ralph lauren", "tommy hilfiger", "calvin klein", "fear of god", "denim tears", "canada goose",
+  "under armour", "maison margiela", "acne studios", "anti social social club",
+  "billionaire boys club", "aime leon dore",
+];
+
+/** Brand names that are also ordinary words. Fixed phrases only — never the bare token. */
+const BRAND_PHRASES: Array<[string, string]> = [
+  ["supreme box logo", "rectangular logo"],
+  ["palace tri-ferg", "triangular logo"],
+  ["supreme hoodie", "hoodie"],
+  ["supreme tee", "tee"],
+  ["supreme t-shirt", "t-shirt"],
+  ["champion hoodie", "hoodie"],
+  ["champion sweatshirt", "sweatshirt"],
+  ["gap hoodie", "hoodie"],
+  ["vans sneakers", "canvas sneakers"],
+  ["vans shoes", "canvas shoes"],
+];
+
+const wordRe = (w: string) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
+
+/**
+ * Removes third-party brand names so the model has nothing to draw a mark from. Phrases run
+ * first: "supreme box logo" has to match before any single token inside it does.
+ */
+export function stripBrands(prompt: string) {
+  const brands: string[] = [];
+  let out = prompt;
+  for (const [phrase, replacement] of BRAND_PHRASES) {
+    const re = wordRe(phrase);
+    if (re.test(out)) {
+      brands.push(phrase);
+      out = out.replace(wordRe(phrase), replacement);
+    }
+  }
+  for (const token of BRAND_TOKENS) {
+    const re = wordRe(token);
+    if (re.test(out)) {
+      brands.push(token);
+      out = out.replace(wordRe(token), " ");
+    }
+  }
+  return { prompt: out.replace(/\s{2,}/g, " ").replace(/\s+([,.])/g, "$1").trim(), brands };
+}
+
 export function stripConflicts(prompt: string) {
   const removed: string[] = [];
   let out = prompt;
@@ -74,6 +152,25 @@ const ANCHOR_IS_STYLE_ONLY = [
   "The first reference image is supplied only as an example of how to render: its polygon density, texture resolution, lighting and overall finish.",
   "Its character, face, clothing, pose, location, props and any wording on it are not part of this scene and must not appear.",
   "Render exactly what the scene describes and nothing more — if the scene does not mention a person, no person appears in the picture.",
+  /**
+   * MEASURED 2026-12-06, second round. The three sentences above are not enough on their own,
+   * but they fail in a narrower way than I first reported. Where the scene describes a person
+   * the scene wins every time — "an old man with a grey beard" gave an elderly man in a flat
+   * cap, "a bald security guard" gave a bald heavyset man, "a teenage girl with long braids"
+   * gave braids. The anchor only supplies what the scene leaves blank: "a woman in a red
+   * tracksuit" kept its own clothes and wore the anchor's hair, and "a supreme box logo tee"
+   * invented a whole person who was the anchor outright.
+   *
+   * So this is the same vacuum as the dressing room (occurrences 7-8), not a separate class,
+   * and it takes the same fix: fill the vacuum ourselves instead of forbidding the fill.
+   *
+   * Unconditional, with no gate, and that is the point. Occurrence 8 was an absence-detector
+   * that over-fired and contradicted the user's own prompt; the rule learned there was to make
+   * such a gate narrow or do without one. This sentence needs none: when the scene is specific
+   * the specification already wins, so the sentence costs nothing, and when the scene is vague
+   * it pushes away from the anchor. There is nothing to mis-detect.
+   */
+  "Any person in this picture is invented fresh for this scene: wherever the scene does not give their face, hair, build or age, choose ones clearly unlike the reference image's.",
 ].join(" ");
 
 /**
@@ -131,7 +228,15 @@ export function buildRetroPrompt(
   userPrompt: string,
   opts: { reserveHud?: boolean; keepAnchorRoom?: boolean } = {},
 ) {
-  const { prompt, removed } = stripConflicts(userPrompt);
+  const { prompt: deconflicted, removed } = stripConflicts(userPrompt);
+  /**
+   * Unconditional here: this path takes no user images, so any brand named in it belongs to
+   * someone other than the person typing. `keepAnchorRoom` is the Outfit Equip template, which
+   * builds its prompt from template copy rather than a customer sentence, so it is left alone.
+   */
+  const { prompt, brands } = opts.keepAnchorRoom
+    ? { prompt: deconflicted, brands: [] as string[] }
+    : stripBrands(deconflicted);
   const scene = prompt || "the room from the reference image, empty and lit as shown";
   /**
    * The style lock's fourth sentence names the anchor's actual room — "a dark blue-gray
@@ -158,6 +263,7 @@ export function buildRetroPrompt(
   return {
     prompt: `${world} ${ANCHOR_IS_STYLE_ONLY} Render this scene: ${scene}.${setting} ${FRAMING}${hud}`,
     removed,
+    brands,
     scene,
   };
 }
