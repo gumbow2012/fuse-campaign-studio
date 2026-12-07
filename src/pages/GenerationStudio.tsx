@@ -126,7 +126,8 @@ type StudioModelKey =
   | "kling-3.0-standard"
   | "seedance-2.0"
   | "seedance-2.0-fast"
-  | "seedance-2.5";
+  | "seedance-2.5"
+  | "poly-2.5";
 
 type StudioModel = {
   key: StudioModelKey;
@@ -294,8 +295,42 @@ const STUDIO_MODELS: StudioModel[] = [
     durationRange: { min: 4, max: 30 },
     resolutions: SEEDANCE_25_RESOLUTIONS,
     supportsAudio: true,
+    maxReferences: 30,
+  },
+  {
+    /**
+     * Ours. Seedance 2.5's engine with the Retro PS2 style locked into every prompt, so the
+     * clip comes back as 2002 game footage instead of film. 29 references, not 30: the style
+     * anchor the backend prepends takes the first slot.
+     */
+    key: "poly-2.5",
+    label: "Poly 2.5",
+    kind: "video",
+    blurb: "Our PS2 video model — 29 refs, up to 30s",
+    usdPerSecond: 0.473,
+    durationRange: { min: 4, max: 30 },
+    resolutions: SEEDANCE_25_RESOLUTIONS,
+    supportsAudio: true,
+    maxReferences: 29,
   },
 ];
+
+/**
+ * Our model's name for a row, read from the keys we store in input_payload.
+ *
+ * Needed client-side as well as server-side: the realtime postgres_changes payload is the raw
+ * table row, so it never passes through the edge function's serializer. Without this, a live
+ * UPDATE would put the fal endpoint back on screen seconds after the API hid it.
+ */
+const studioModelLabel = (payload: unknown): string | null => {
+  const row = (payload ?? {}) as Record<string, unknown>;
+  const key = typeof row.image_model === "string"
+    ? row.image_model
+    : typeof row.video_model === "string"
+    ? row.video_model
+    : "";
+  return STUDIO_MODELS.find((entry) => entry.key === key)?.label ?? null;
+};
 
 const RESOLUTION_MULTIPLIER: Record<string, number> = {
   "480p": 0.5,
@@ -327,7 +362,14 @@ type Generation = {
   providerFailure?: ProviderFailureDetail | null;
   estimatedCredits: number | null;
   estimatedCostUsd: number | null;
+  /**
+   * The fal endpoint. Returned only to privileged accounts now, and never shown on screen:
+   * "openai/gpt-image-2.6/sunburst/edit" named our supplier to every customer and told anyone
+   * which endpoint to go buy direct. Display modelLabel instead.
+   */
   providerModel: string | null;
+  /** Our model's name — what the customer should see this was made with. */
+  modelLabel?: string | null;
   inputPayload?: Record<string, unknown> | null;
   favorited?: boolean;
   createdAt: string | null;
@@ -970,6 +1012,12 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
     [modelKey],
   );
   const isVideo = model.kind === "video";
+  /**
+   * The reference stack's ceiling for the SELECTED model, not one number for all of them.
+   * MAX_REFERENCES is only the default: Seedance 2.5 and Poly 2.5 accept 30 and 29, and
+   * capping their stack at 15 silently threw away references the provider would have used.
+   */
+  const refCap = model.maxReferences ?? MAX_REFERENCES;
 
   /** Selected movement fragment (video only, empty for "None"). */
   const cameraMovement = isVideo ? getCameraMovementPreset(cameraMovementId) : undefined;
@@ -1171,7 +1219,8 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
                 posterUrl: (row.poster_url as string | null) ?? null,
 
                 outputType: (row.output_type as string | null) ?? null,
-                providerModel: (row.provider_model as string | null) ?? null,
+                providerModel: null,
+                modelLabel: studioModelLabel(row.input_payload),
                 estimatedCredits: (row.estimated_credits as number | null) ?? null,
                 estimatedCostUsd: (row.estimated_cost_usd as number | null) ?? null,
                 favorited: typeof row.favorited === "boolean" ? row.favorited : false,
@@ -1210,7 +1259,7 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
                       posterUrl: (row.poster_url as string | null) ?? entry.posterUrl ?? null,
 
                       outputType: (row.output_type as string | null) ?? entry.outputType,
-                      providerModel: (row.provider_model as string | null) ?? entry.providerModel,
+                      modelLabel: studioModelLabel(row.input_payload) ?? entry.modelLabel,
                       estimatedCredits:
                         (row.estimated_credits as number | null) ?? entry.estimatedCredits,
                       estimatedCostUsd:
@@ -1292,13 +1341,13 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
   const addReference = useCallback((url: string) => {
     setReferences((prev) => {
       if (prev.some((entry) => entry.url === url)) return prev;
-      if (prev.length >= MAX_REFERENCES) {
-        toast.message(`Up to ${MAX_REFERENCES} reference images`);
+      if (prev.length >= refCap) {
+        toast.message(`Up to ${refCap} reference images`);
         return prev;
       }
       return [...prev, { url, label: "" }];
     });
-  }, []);
+  }, [refCap]);
 
   const lightbox = useMemo(
     () => generations.find((entry) => entry.id === lightboxId) ?? null,
@@ -1386,8 +1435,8 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
           toast.message("Already in your references");
           return prev;
         }
-        if (prev.length >= MAX_REFERENCES) {
-          toast.message(`Up to ${MAX_REFERENCES} reference images`);
+        if (prev.length >= refCap) {
+          toast.message(`Up to ${refCap} reference images`);
           return prev;
         }
         toast.success("Added to references");
@@ -1422,7 +1471,7 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
     }
     const recipe = generationRecipe(full);
     setPrompt(recipe.prompt);
-    setReferences(recipe.urls.slice(0, MAX_REFERENCES).map((url) => ({ url, label: "" })));
+    setReferences(recipe.urls.slice(0, refCap).map((url) => ({ url, label: "" })));
     if (recipe.aspect) setAspectRatio(recipe.aspect);
     const plan = readShotPlan(full.inputPayload ?? null);
     setShotPlan(plan);
@@ -1535,15 +1584,15 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
       try {
         const uploaded: string[] = [];
         for (const file of images) {
-          if (references.length + uploaded.length >= MAX_REFERENCES) {
-            toast.message(`Up to ${MAX_REFERENCES} reference images`);
+          if (references.length + uploaded.length >= refCap) {
+            toast.message(`Up to ${refCap} reference images`);
             break;
           }
           uploaded.push(await uploadRunInputFile(file));
         }
         if (uploaded.length) {
           setReferences((prev) =>
-            [...prev, ...uploaded.map((url) => ({ url, label: "" }))].slice(0, MAX_REFERENCES)
+            [...prev, ...uploaded.map((url) => ({ url, label: "" }))].slice(0, refCap)
           );
           rememberReferences(uploaded);
         }
@@ -1578,7 +1627,7 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
           } else {
             next[slot] = { url, label: slot === 0 ? "First frame" : "Last frame" };
           }
-          return next.filter(Boolean).slice(0, MAX_REFERENCES);
+          return next.filter(Boolean).slice(0, refCap);
         });
         rememberReferences([url]);
       } catch (error) {
@@ -1635,7 +1684,7 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
     const text = movementFragment ? `${base}\n\n${movementFragment}` : base;
 
     // @Name mentions attach that element's images after the manual references.
-    const maxImages = model.maxReferences ?? MAX_REFERENCES;
+    const maxImages = refCap;
     if (references.length > maxImages) {
       toast.error(`${model.label} takes up to ${maxImages} reference images. Remove ${references.length - maxImages} first`);
       return;
@@ -1780,7 +1829,7 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
     setReferences((prev) => {
       const next = [...prev];
       for (const url of urls) {
-        if (next.length >= MAX_REFERENCES) break;
+        if (next.length >= refCap) break;
         if (next.some((entry) => entry.url === url)) continue;
         next.push({ url, label: "" });
         added += 1;
@@ -1788,7 +1837,7 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
       return next;
     });
     if (added) toast.success(`${added} added to references`);
-    else toast.message(`Up to ${MAX_REFERENCES} reference images`);
+    else toast.message(`Up to ${refCap} reference images`);
   };
 
 
@@ -2127,7 +2176,7 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
                 dragActive && "border-[hsl(var(--electric-blue)/0.6)] bg-[hsl(var(--electric-blue)/0.06)]",
               )}
             >
-              <SectionTitle hint={`${references.length} / ${MAX_REFERENCES} references`}>
+              <SectionTitle hint={`${references.length} / ${refCap} references`}>
                 REFERENCE STACK
               </SectionTitle>
               <input
@@ -2853,7 +2902,7 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
                         />
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {lightbox.providerModel ?? "—"}
+                        {lightbox.modelLabel ?? (lightbox.kind === "video" ? "Video" : "Image")}
                       </p>
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {recipe.aspect ? (

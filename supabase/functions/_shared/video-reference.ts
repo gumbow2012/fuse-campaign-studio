@@ -29,6 +29,11 @@ export function referenceMediaType(assetType?: unknown, config?: Record<string, 
     ? "video" : "image";
 }
 
+/**
+ * `modelKey` must be the PROVIDER key (fal.ts providerVideoKey()), not the user-facing one.
+ * Poly 2.5's contract is Seedance 2.5's; passing "poly-2.5" here would silently apply the
+ * 2.0 limits and reject references 10-30 that the endpoint actually accepts.
+ */
 export function validateReferenceUrls(imageUrls: string[], videoUrls: string[] = [], modelKey = "seedance-2.0") {
   const clean = (urls: string[]) => [...new Set(urls.map((url) => String(url ?? "").trim()).filter(Boolean))];
   const images = clean(imageUrls);
