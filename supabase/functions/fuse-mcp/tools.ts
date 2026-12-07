@@ -603,10 +603,14 @@ export const TOOLS: ToolDef[] = [
     name: "fuse_generate_video",
     chatgptDescription: "Generates the video the user just reviewed and charges its credits. Requires the confirmation_token from fuse_prepare_generation (the Generate button in the confirmation card passes it automatically). Returns a generation_id to poll with fuse_get_generation_status. Pass the confirmation_code from the prepare result (e.g. FUSE-7KQ2) — prefer it over the long confirmation_token.",
     title: "Generate a video",
-    description: "Generate a short campaign video from a text prompt, optionally animating a start image (image-to-video) using FUSE's video engine (Kling). Charges credits and starts immediately — poll fuse_get_generation_status. Requires a connected account.",
+    description: "Generate a short campaign video from a text prompt, optionally animating a start image (image-to-video) or built from several reference photos (multi-reference models). Charges credits and starts immediately — poll fuse_get_generation_status. Requires a connected account.",
     scope: "fuse.runs.create",
     inputSchema: obj({
       prompt: str("What happens in the clip"),
+      reference_image_urls: arr(
+        str("https URL"),
+        "Optional reference photos for multi-reference models (Seedance 2.0/2.5, Poly 2.5). Seedance 2.5 takes up to 30, Poly 2.5 up to 29.",
+      ),
       start_image_url: str("Optional https URL to animate from"),
       end_image_url: str("Optional https end frame"),
       duration: num("Optional seconds"),
@@ -627,6 +631,7 @@ export const TOOLS: ToolDef[] = [
       return await startStandaloneGeneration(ctx.admin, ctx.auth, {
         kind: "video",
         prompt: String(args.prompt),
+        imageUrls: args.reference_image_urls,
         startImageUrl: args.start_image_url,
         endImageUrl: args.end_image_url,
         duration: args.duration,

@@ -55,9 +55,14 @@ export async function startStandaloneGeneration(admin: Admin, auth: AuthContext,
     kind: args.kind,
     prompt: args.prompt,
     model: args.model ?? null,
+    model_label: gen.modelLabel ?? null,
     status: gen.status,
     estimated_credits: gen.estimatedCredits ?? null,
     output_type: gen.outputType ?? null,
+    /**
+     * The fal endpoint, and null for everyone but privileged accounts — generate-studio decides.
+     * Show `model_label` to the user; this field is for debugging our own account.
+     */
     provider_model: gen.providerModel ?? null,
     next_poll_after_seconds: 10,
   };
@@ -102,7 +107,10 @@ export async function getStandaloneGenerationStatus(admin: Admin, auth: AuthCont
     generation_id: generationId,
     kind: gen.kind ?? null,
     prompt: gen.prompt ?? null,
-    model: gen.model ?? gen.providerModel ?? null,
+    // modelLabel first: it is the only one of the three a customer can see, because
+    // generate-studio returns providerModel to privileged accounts only.
+    model: gen.modelLabel ?? gen.model ?? gen.providerModel ?? null,
+    model_label: gen.modelLabel ?? null,
     provider_model: gen.providerModel ?? null,
     status: gen.status,
     output_type: gen.outputType ?? null,
