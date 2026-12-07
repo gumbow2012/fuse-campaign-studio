@@ -1,3 +1,5 @@
+import { getRetroEquipStyleGuide } from "../_shared/retro-equip-guide.ts";
+import { retroEquipShot } from "../_shared/retro-equip-graph.ts";
 import { canSeeTemplate } from "../_shared/template-visibility.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
@@ -8,6 +10,7 @@ import {
   getOptionalUser,
   getUserRoles,
   hasValidRunnerCode,
+  hasValidRetroSeedCode,
   json,
   logAuditEvent,
   requireUser,
@@ -639,7 +642,7 @@ Deno.serve(async (req) => {
 
 
   try {
-    const runnerAccess = hasValidRunnerCode(req);
+    const runnerAccess = hasValidRunnerCode(req) || hasValidRetroSeedCode(req);
     const user = runnerAccess ? await getOptionalUser(req, admin) : await requireUser(req, admin);
     if (!user && !runnerAccess) throw new Error("Authentication required");
     userId = user?.id ?? null;
@@ -773,6 +776,8 @@ Deno.serve(async (req) => {
       }
     }
 
+
+    if (allVersionNodes.some((node) => retroEquipShot(node.prompt_config))) await getRetroEquipStyleGuide(admin);
 
     const brandDropRequestId = isBrandDropGraph(allVersionNodes as any) ? String((body as any).requestId ?? "") : "";
     if (brandDropRequestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(brandDropRequestId)) throw new Error("Invalid Brand Drop request ID.");

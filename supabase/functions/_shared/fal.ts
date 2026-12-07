@@ -1,5 +1,6 @@
 import { fal } from "npm:@fal-ai/client";
 import { validateReferenceUrls } from "./video-reference.ts";
+import { RETRO_EQUIP_SIZE, retroEquipPrompt, type RetroEquipShot } from "./retro-equip-graph.ts";
 
 export const IMAGE_MODEL = "fal-ai/nano-banana-pro/edit";
 /** Additive: Nano Banana 2 image-edit endpoint, used for opt-in comparisons. */
@@ -64,6 +65,22 @@ function describeFalError(error: unknown, context: string) {
   return `${context}: ${details.join(" | ")}`;
 }
 
+/**
+ * fal's /pricing API has no usable rate for token-priced image endpoints: it answers
+ * `unit: "units", unit_price: 1` for gpt-image sunburst (a placeholder, which made a
+ * five-shot run report $5 instead of ~$0.28) and nothing at all for nano-banana-pro,
+ * so image steps recorded no cost. Price those per image from fal's published
+ * "estimated output cost per image" table instead, rounded up to leave room for the
+ * prompt and reference-image input tokens the table excludes.
+ * Telemetry/margin only — a user's credit charge comes from the template's own price.
+ */
+export const FAL_USD_PER_IMAGE: Record<string, number> = {
+  // 720x1280 @ quality "high". fal lists 1024x1024 high at $0.05268 and 1024x768 at
+  // $0.03612; 720x1280 is between them by pixel area, and fal says price tracks both
+  // area and the token grid, so round up rather than interpolate.
+  "openai/gpt-image-2.6/sunburst/edit": 0.055,
+};
+
 export async function getFalPricing(endpointId: string) {
   const url = new URL(`${FAL_PLATFORM_URL}/pricing`);
   url.searchParams.set("endpoint_id", endpointId);
@@ -77,6 +94,21 @@ export async function getFalPricing(endpointId: string) {
 
   const body = await response.json() as { prices?: PricingRecord[] };
   return body.prices?.find((price) => price.endpoint_id === endpointId) ?? null;
+}
+
+/**
+ * Every recent request on an endpoint, newest first. The same platform route as
+ * getFalRequestTelemetry but without a request_id filter, which is how an orphaned job gets
+ * found again: if a function dies after submitting, the work is still generated and still
+ * billed, and the only trace left is fal's own list.
+ */
+export async function listFalRequests(endpointId: string) {
+  const url = new URL(`${FAL_PLATFORM_URL}/requests/by-endpoint`);
+  url.searchParams.set("endpoint_id", endpointId);
+  const response = await fetch(url, { headers: falAuthHeaders() });
+  if (!response.ok) throw new Error(`fal request list failed: ${response.status}`);
+  const body = await response.json() as { items?: RequestRecord[] };
+  return body.items ?? [];
 }
 
 export async function getFalRequestTelemetry(endpointId: string, requestId: string) {
@@ -184,6 +216,270 @@ export async function submitImageJob(args: {
   if (!requestId) throw new Error("fal image edit queue submit completed without request_id");
 
   return requestId as string;
+}
+
+export const RETRO_EQUIP_IMAGE_ENDPOINT = "openai/gpt-image-2.6/sunburst/edit";
+
+/**
+ * Retro Engine: one free-prompt PS2 image, run to completion rather than queued to a webhook.
+ * The generator grades and rerolls inside a single request, so a webhook round trip per attempt
+ * would triple the wall clock for no benefit.
+ */
+export async function runRetroEngineImage(args: {
+  prompt: string;
+  styleGuideUrl: string;
+  referenceUrls?: string[];
+  size: { width: number; height: number };
+}) {
+  if (!args.styleGuideUrl) throw new Error("Retro Engine needs the approved PS2 style guide");
+  try {
+    const result = await fal.subscribe(RETRO_EQUIP_IMAGE_ENDPOINT, {
+      input: {
+        prompt: args.prompt,
+        image_urls: [args.styleGuideUrl, ...(args.referenceUrls ?? [])],
+        image_size: args.size,
+        quality: "high",
+        output_format: "png",
+      },
+    });
+    // deno-lint-ignore no-explicit-any
+    const data = (result as any)?.data ?? result;
+    const url = data?.images?.[0]?.url ?? data?.image?.url ?? null;
+    if (!url) throw new Error("fal returned no image");
+    // deno-lint-ignore no-explicit-any
+    return { url: url as string, requestId: ((result as any)?.requestId ?? null) as string | null };
+  } catch (error) {
+    throw new Error(describeFalError(error, "Retro Engine image failed"));
+  }
+}
+
+/**
+ * Retro Engine: one clip from one graded still, run to completion like the image path.
+ * Seedance 2.5 rather than Kling: it is the cheapest route that takes a start frame and honours
+ * a long instruction, and its token pricing (seedanceUsd) means a 480p test clip is about $0.67
+ * against $1.51 at 720p — worth knowing before a vocabulary sweep.
+ */
+export const RETRO_CLIP_ENDPOINT = "bytedance/seedance-2.5/image-to-video";
+
+/**
+ * Queue a clip and return immediately.
+ *
+ * runRetroEngineClip (below) waits for the render inline, which works for an image and does NOT
+ * work for video: a Supabase edge function is killed at 150 seconds and a five second Seedance
+ * clip takes longer than that to come back. Four of a six clip sweep died exactly there, after
+ * the work had been submitted and billed. Submit, hand back the request id, poll separately.
+ */
+export async function submitRetroEngineClip(args: {
+  prompt: string;
+  imageUrl: string;
+  seconds: number;
+  resolution: "480p" | "720p" | "1080p";
+}) {
+  const input = buildVideoModelInput("seedance-2.5", {
+    imageUrl: args.imageUrl,
+    prompt: args.prompt,
+    duration: args.seconds,
+    resolution: args.resolution,
+    generateAudio: false,
+  });
+  try {
+    const queued = await fal.queue.submit(RETRO_CLIP_ENDPOINT, { input });
+    if (!queued.request_id) throw new Error("fal queue submit returned no request_id");
+    return {
+      requestId: queued.request_id as string,
+      estimatedCostUsd: seedanceUsd({ resolution: args.resolution, outputSeconds: args.seconds }),
+    };
+  } catch (error) {
+    throw new Error(describeFalError(error, "Retro Engine clip submit failed"));
+  }
+}
+
+export function retroClipUrlFrom(data: unknown) {
+  // deno-lint-ignore no-explicit-any
+  const d = data as any;
+  return (d?.video?.url ?? d?.videos?.[0]?.url ?? null) as string | null;
+}
+
+export async function runRetroEngineClip(args: {
+  prompt: string;
+  imageUrl: string;
+  seconds: number;
+  resolution: "480p" | "720p" | "1080p";
+}) {
+  const input = buildVideoModelInput("seedance-2.5", {
+    imageUrl: args.imageUrl,
+    prompt: args.prompt,
+    duration: args.seconds,
+    resolution: args.resolution,
+    generateAudio: false,
+  });
+  try {
+    const result = await fal.subscribe(VIDEO_MODELS["seedance-2.5"].endpointId, { input });
+    // deno-lint-ignore no-explicit-any
+    const data = (result as any)?.data ?? result;
+    const url = data?.video?.url ?? data?.videos?.[0]?.url ?? null;
+    if (!url) throw new Error("fal returned no video");
+    return {
+      url: url as string,
+      // deno-lint-ignore no-explicit-any
+      requestId: ((result as any)?.requestId ?? null) as string | null,
+      estimatedCostUsd: seedanceUsd({ resolution: args.resolution, outputSeconds: args.seconds }),
+    };
+  } catch (error) {
+    throw new Error(describeFalError(error, "Retro Engine clip failed"));
+  }
+}
+
+/**
+ * Retro Engine LoRA — the second route to the same look.
+ *
+ * Today the PS2 style is a prompt wrapped around the user's words plus an approved anchor frame
+ * as reference image 1. That works (100% first pass over 30 prompts) but it has two costs: the
+ * anchor leaks its own content into subject-less scenes unless explicitly fenced off, and the
+ * whole style is readable by anyone who sees the prompt. A trained weight has neither problem.
+ *
+ * It is NOT obviously cheaper. fal-ai/flux-lora bills $0.035 per megapixel rounded UP, so a
+ * 720x1280 frame (0.92 MP) costs $0.035 against $0.055 on the current path — a 36% saving, not
+ * the order of magnitude the trainer's headline price suggests. The case for training is
+ * ownership and the structural end of the reference-leak bug, not the bill. Measure the look
+ * before switching anything: Flux.1 dev is an older base than the endpoint we use now, and a
+ * LoRA that renders a worse PS2 is not an upgrade at any price.
+ */
+export const RETRO_LORA_TRAINER_ENDPOINT = "fal-ai/flux-lora-fast-training";
+export const RETRO_LORA_IMAGE_ENDPOINT = "fal-ai/flux-lora";
+
+/** $2 at the documented 1000 steps, stated to scale linearly. */
+const RETRO_LORA_USD_PER_STEP = 0.002;
+/** Billed per megapixel, rounded up, so every frame at or under 1 MP costs the same. */
+const RETRO_LORA_USD_PER_MEGAPIXEL = 0.035;
+
+export function retroLoraImageUsd(size: { width: number; height: number }) {
+  return Math.max(1, Math.ceil((size.width * size.height) / 1_000_000)) * RETRO_LORA_USD_PER_MEGAPIXEL;
+}
+
+/**
+ * Queue a style-LoRA training run over a zip of frames.
+ *
+ * is_style turns OFF fal's auto-captioning and subject segmentation and uses the trigger word
+ * for every image instead. That is what we want: segmentation masks exist to make a face or a
+ * product the training subject, and here there is no subject — the subject is the rendering.
+ * Captioning each frame would also teach the weight the things IN our frames (a storefront, a
+ * hoodie, a wordmark), which is the same content-leak failure the anchor had, baked in
+ * permanently rather than fixable with one sentence of prompt.
+ *
+ * Training takes minutes, far past the 150s edge-function wall clock, so this submits and
+ * returns a request id exactly like the clip path.
+ */
+export async function submitRetroLoraTraining(args: {
+  zipUrl: string;
+  triggerWord: string;
+  steps?: number;
+}) {
+  if (!args.zipUrl.startsWith("http")) throw new Error("LoRA training needs a public zip url");
+  const steps = Math.max(100, Math.min(4000, Math.round(args.steps ?? 1000)));
+  try {
+    const queued = await fal.queue.submit(RETRO_LORA_TRAINER_ENDPOINT, {
+      input: {
+        images_data_url: args.zipUrl,
+        trigger_word: args.triggerWord,
+        is_style: true,
+        steps,
+        create_masks: false,
+      },
+    });
+    if (!queued.request_id) throw new Error("fal queue submit returned no request_id");
+    return {
+      requestId: queued.request_id as string,
+      steps,
+      estimatedCostUsd: Number((steps * RETRO_LORA_USD_PER_STEP).toFixed(2)),
+    };
+  } catch (error) {
+    throw new Error(describeFalError(error, "Retro LoRA training submit failed"));
+  }
+}
+
+/** Pull the weights url out of a finished training run. */
+export function retroLoraWeightsFrom(data: unknown) {
+  // deno-lint-ignore no-explicit-any
+  const d = data as any;
+  return (d?.diffusers_lora_file?.url ?? null) as string | null;
+}
+
+/**
+ * Default LoRA strength, set by measurement.
+ *
+ * MEASURED 2026-12-06 on the 30-prompt benchmark, graded on the same rubric as the prompt path:
+ *   scale 1.0 .... 8/30 pass, median 48, 15 frames flagged `photoreal`
+ *   scale 1.3 .... 4/8  pass, median 62, 2 flagged
+ *   scale 1.6 .... 7/8  pass, median 69, 0 flagged
+ *   scale 1.9 .... 5/8  pass, median 65, 0 flagged
+ * At 1.0 the weight loses to Flux.1 dev's own photorealism prior; past 1.6 it starts to cost
+ * score again. The first run of this eval reported "the LoRA fails" on nothing but a bad
+ * default — worth remembering before trusting a single-configuration verdict on anything.
+ */
+export const RETRO_LORA_DEFAULT_SCALE = 1.6;
+
+/** One image from the trained weight. No anchor image: the weight IS the style. */
+export async function runRetroLoraImage(args: {
+  prompt: string;
+  loraUrl: string;
+  scale?: number;
+  size: { width: number; height: number };
+}) {
+  if (!args.loraUrl.startsWith("http")) throw new Error("Retro LoRA image needs a weights url");
+  try {
+    const result = await fal.subscribe(RETRO_LORA_IMAGE_ENDPOINT, {
+      input: {
+        prompt: args.prompt,
+        loras: [{ path: args.loraUrl, scale: Math.max(0, Math.min(2, args.scale ?? RETRO_LORA_DEFAULT_SCALE)) }],
+        image_size: { width: args.size.width, height: args.size.height },
+        num_images: 1,
+        output_format: "png",
+        enable_safety_checker: false,
+      },
+    });
+    // deno-lint-ignore no-explicit-any
+    const data = (result as any)?.data ?? result;
+    const url = data?.images?.[0]?.url ?? null;
+    if (!url) throw new Error("fal returned no image");
+    return {
+      url: url as string,
+      // deno-lint-ignore no-explicit-any
+      requestId: ((result as any)?.requestId ?? null) as string | null,
+      estimatedCostUsd: retroLoraImageUsd(args.size),
+    };
+  } catch (error) {
+    throw new Error(describeFalError(error, "Retro LoRA image failed"));
+  }
+}
+
+export async function submitRetroEquipImageJob(args: {
+  shot: RetroEquipShot;
+  styleGuideUrl: string;
+  imageUrls: string[];
+  webhookUrl: string;
+}) {
+  if (!args.styleGuideUrl) throw new Error("Retro Outfit Equip needs the approved PS2 style guide");
+  if (args.imageUrls.length !== args.shot.references.length || args.imageUrls.some((url) => !url)) {
+    throw new Error(`Retro Outfit Equip needs all image references for ${args.shot.label}`);
+  }
+
+  try {
+    const queued = await fal.queue.submit(RETRO_EQUIP_IMAGE_ENDPOINT, {
+      input: {
+        prompt: retroEquipPrompt(args.shot),
+        image_urls: [args.styleGuideUrl, ...args.imageUrls],
+        image_size: RETRO_EQUIP_SIZE,
+        quality: "high",
+        output_format: "png",
+      },
+      webhookUrl: args.webhookUrl,
+    });
+    if (!queued.request_id) throw new Error("Missing provider request ID");
+    return queued.request_id;
+  } catch (error) {
+    throw new Error(describeFalError(error, "Retro Outfit Equip image queue submit failed"));
+  }
 }
 
 export async function runImageEdit(
@@ -774,7 +1070,7 @@ export async function submitSeedanceReferenceVideoJob(args: {
  *     → prompt, image_urls[] (max 10, provider keeps the LAST 10), image_size
  *       auto_1K | auto_1.5K | auto_2K (auto keeps the reference aspect), output_format
  */
-export type ImageModelKey = "nano-banana-pro" | "gpt-image-2" | "seedream-v4" | "seedream-v5-flash";
+export type ImageModelKey = "nano-banana-pro" | "gpt-image-2" | "seedream-v4" | "seedream-v5-flash" | "retro-ps2";
 
 export type ImageModelParamKind = "resolution" | "quality" | "image_size";
 
@@ -814,6 +1110,24 @@ export const SEEDREAM_V5_FLASH_SIZES: Record<string, string> = {
 export const GPT_IMAGE_2_QUALITIES = ["auto", "low", "medium", "high"] as const;
 
 export const IMAGE_MODELS: Record<ImageModelKey, ImageModelDefinition> = {
+  /**
+   * Our own style, not a provider's. generate-studio special-cases this key: it rewrites the
+   * prompt through the locked PS2 style block, prepends the approved anchor frame as reference
+   * image 1, and strips words that fight the look. The endpoint underneath is sunburst, but a
+   * caller cannot reach this look by selecting sunburst — the prompt construction IS the model.
+   */
+  "retro-ps2": {
+    key: "retro-ps2",
+    label: "Retro PS2",
+    editEndpointId: RETRO_EQUIP_IMAGE_ENDPOINT,
+    textEndpointId: RETRO_EQUIP_IMAGE_ENDPOINT,
+    paramKind: "image_size",
+    options: ["9:16", "1:1", "16:9", "4:5"],
+    defaultOption: "9:16",
+    supportsAspectRatio: true,
+    supportsOutputFormat: false,
+    fallbackFlatUsd: 0.055,
+  },
   "nano-banana-pro": {
     key: "nano-banana-pro",
     label: "Nano Banana Pro",

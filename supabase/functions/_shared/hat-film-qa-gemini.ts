@@ -27,19 +27,24 @@ function b64(bytes: Uint8Array) {
   return btoa(s);
 }
 
-async function inline(url: string) {
+/** Shared with the Retro Outfit Equip lettering check — nothing hat-specific. */
+export async function inline(url: string) {
   const abort = new AbortController();
   const t = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
   try {
     const r = await fetch(url, { signal: abort.signal });
     if (!r.ok) throw new Error(`image fetch ${r.status}`);
     const mimeType = (r.headers.get("content-type") ?? "image/jpeg").split(";")[0].trim();
-    if (!/^image\//.test(mimeType)) throw new Error("not an image");
+    // Video is allowed for the Retro Engine clip drift check: Gemini reads an mp4 inline, which
+    // is the only way to grade the END of a clip without ffmpeg to cut a frame out of it.
+    // The guard stays, so a 404 HTML page is still rejected rather than sent as "media".
+    if (!/^(image|video)\//.test(mimeType)) throw new Error(`not an image or video (${mimeType})`);
     return { inlineData: { mimeType, data: b64(new Uint8Array(await r.arrayBuffer())) } };
   } finally { clearTimeout(t); }
 }
 
-async function ask(admin: Admin, prompt: string, schema: unknown, urls: string[]): Promise<unknown> {
+/** Shared with the Retro Outfit Equip lettering check — nothing hat-specific. */
+export async function ask(admin: Admin, prompt: string, schema: unknown, urls: string[]): Promise<unknown> {
   const apiKey = Deno.env.get("GEMINI_API_KEY")?.trim();
   if (!apiKey) throw Object.assign(new Error("analysis key not configured"), { unavailable: true });
   const signed = (await resolveExecutionUrls(admin, urls)) as string[];

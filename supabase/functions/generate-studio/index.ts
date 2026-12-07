@@ -29,10 +29,14 @@ import {
   VERTICAL_VIDEO_ASPECT_RATIO,
   videoFallbackUsdPerSecond,
   seedanceUsd,
+  FAL_USD_PER_IMAGE,
+  RETRO_EQUIP_IMAGE_ENDPOINT,
 } from "../_shared/fal.ts";
 import {
   toPublicGenerationFailure,
 } from "../_shared/generation-failure.ts";
+import { buildRetroPrompt, isRetroAspect, RETRO_SIZES } from "../_shared/retro-engine.ts";
+import { getRetroEquipStyleGuide } from "../_shared/retro-equip-guide.ts";
 
 /**
  * Generation Studio: standalone prompt-to-image / prompt-to-video generations.
@@ -41,6 +45,17 @@ import {
  */
 
 const USD_PER_CREDIT = 0.098;
+
+/**
+ * What one Retro PS2 image costs the user. Set explicitly rather than derived via creditsFromUsd:
+ * that rule charges ceil($0.055 / 0.098) = 1 credit, and a credit sells for $0.0375-0.05 in a
+ * pack, so the system-wide rule would sell a $0.055 image below cost. 4 credits is roughly
+ * $0.15-0.20 of revenue against $0.055 of provider cost.
+ *
+ * KADE'S CALL — this is the one number in the build that is a business decision, and it is a
+ * one-line change. The old template path charged 210 credits for the same image.
+ */
+const RETRO_IMAGE_CREDITS = 4;
 const IMAGE_FALLBACK_USD = 0.15;
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -365,9 +380,11 @@ async function chargeStudioCredits(
     privileged: boolean;
     estimatedCostUsd: number | null;
     kind: string;
+    /** Charge this many credits instead of deriving them from provider cost. */
+    creditsOverride?: number | null;
   },
 ) {
-  const credits = creditsFromUsd(args.estimatedCostUsd) ?? 0;
+  const credits = args.creditsOverride ?? creditsFromUsd(args.estimatedCostUsd) ?? 0;
   if (args.privileged || credits <= 0) return;
 
   const { error: creditError } = await admin.rpc("apply_credit_transaction", {
@@ -457,6 +474,92 @@ async function startGeneration(
     if (kind === "image") {
       const aspect = requestedAspect(input.aspectRatio);
       const imageModel = getImageModel(input.model);
+      const isRetro = imageModel.key === "retro-ps2";
+
+      /**
+       * Retro PS2 does not go through buildImageModelInput: the whole model is the prompt we
+       * wrap around the user's words plus the approved frame as reference image 1. Measured at
+       * 100% first-pass over 30 prompts, so there is no grade-and-reroll on this path — it adds
+       * ~15s to every generation to catch something that currently never fires. The user gets a
+       * reroll button instead, which costs the same but only when a human actually wants it.
+       */
+      if (isRetro) {
+        const retroAspect = isRetroAspect(aspect) ? aspect : "9:16";
+        const { prompt: retroPrompt, removed } = buildRetroPrompt(prompt);
+        /**
+         * One stored anchor, deliberately — the category anchor pool was built, deployed behind
+         * an A/B flag on `retro-engine`, and MEASURED NOT TO WORK on 2026-12-06.
+         *
+         * The idea was that sending one reference frame to every prompt homogenises the output,
+         * so a category-matched anchor should buy visual variety. 12 fresh prompts (not the
+         * benchmark ones — the pool's keyword table was written while looking at those) through
+         * both arms, one image each.
+         *
+         * Run 1 said no effect, but that run was not worth anything: the keyword table only
+         * knew the words in the 30 benchmark prompts, so it sent a quarter of the fresh ones to
+         * the `street` default and never once picked food, interior or storefront. That measured
+         * the fallback, not the idea. The table was widened to 12/12 reachable (locked by a test)
+         * and the pool arm re-run.
+         *
+         *   pool v2  12/12 pass, median 69 | dHash spread 28.89, RGB spread 29.62
+         *   single   12/12 pass, median 69 | dHash spread 29.74, RGB spread 28.60
+         *
+         * Permutation test, 20000 relabellings of the 24 images: dHash delta -0.85 p = 0.331,
+         * RGB delta +1.02 p = 0.931. With the router working the gaps got SMALLER, not larger.
+         *
+         * So it buys nothing measurable. The pool code stays in
+         * `_shared/retro-anchors.ts` and stays reachable on `retro-engine` so the result can be
+         * re-tested cheaply against a different generator, but the customer-facing path does not
+         * take an unmeasured change to a path that is 30/30. Do not re-add it here without a
+         * measurement that clears p < 0.05.
+         */
+        const styleGuideUrl = await getRetroEquipStyleGuide(admin);
+        const endpointId = RETRO_EQUIP_IMAGE_ENDPOINT;
+        const estimatedCostUsd = FAL_USD_PER_IMAGE[endpointId] ?? 0.055;
+
+        await chargeStudioCredits(admin, {
+          generationId: inserted.id,
+          userId: args.userId,
+          privileged: args.privileged === true,
+          estimatedCostUsd,
+          kind,
+          creditsOverride: RETRO_IMAGE_CREDITS,
+        });
+
+        const falInput = {
+          prompt: retroPrompt,
+          image_urls: [styleGuideUrl, ...referenceUrls],
+          image_size: RETRO_SIZES[retroAspect],
+          quality: "high",
+          output_format: "png",
+        };
+        const requestId = await submitFalJob(endpointId, {
+          ...falInput,
+          image_urls: [styleGuideUrl, ...providerReferenceUrls],
+        }, webhookUrl);
+
+        const { data: updated } = await admin
+          .from("studio_generations")
+          .update({
+            status: "running",
+            provider_model: endpointId,
+            provider_request_id: requestId,
+            estimated_cost_usd: estimatedCostUsd,
+            estimated_credits: RETRO_IMAGE_CREDITS,
+            input_payload: {
+              ...falInput,
+              image_model: imageModel.key,
+              retro_aspect: retroAspect,
+              retro_stripped_conflicts: removed,
+            },
+          })
+          .eq("id", inserted.id)
+          .select("*")
+          .single();
+
+        return serializeGeneration(updated ?? inserted, args.privileged === true);
+      }
+
       const built = buildImageModelInput(imageModel.key, {
         prompt,
         imageUrls: referenceUrls,

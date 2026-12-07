@@ -150,6 +150,14 @@ export function hasValidRunnerCode(req: Request) {
   return !!actual && actual === expected;
 }
 
+export function hasValidRetroSeedCode(req: Request) {
+  const expected = Deno.env.get("RETRO_SEED_CODE")?.trim();
+  if (!expected) return false;
+
+  const actual = req.headers.get("x-runner-code")?.trim();
+  return !!actual && actual === expected;
+}
+
 export function hasValidBillingSmokeSecret(req: Request) {
   const expected = Deno.env.get("BILLING_SMOKE_SECRET")?.trim();
   if (!expected) return false;

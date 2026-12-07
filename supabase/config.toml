@@ -248,3 +248,6 @@ verify_jwt = false
 
 [functions.brand-drop-setup]
 verify_jwt = false
+
+[functions.retro-equip-seed]
+verify_jwt = false

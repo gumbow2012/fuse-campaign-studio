@@ -1,0 +1,250 @@
+/**
+ * Retro Engine — free-prompt PS2 generation.
+ *
+ * The template answers five questions we wrote in advance. This answers whatever the user types,
+ * in the same locked style. Three pieces make that possible, and only the first exists in the
+ * template:
+ *
+ *   1. the style anchor  — every call sends the approved PS2 frame as reference image 1, so the
+ *                          model copies a rendering instead of interpreting adjectives;
+ *   2. the conflict strip — user words that actively fight the look ("photorealistic", "8k",
+ *                          "cinematic") are removed before the prompt is assembled, because a
+ *                          negative list does not beat an instruction the user put in positively;
+ *   3. the grader        — every frame is scored against a rubric written from the style block,
+ *                          and a failure is rerolled before the user ever sees it.
+ *
+ * (3) is what turns "usually PS2" into "always PS2". It is also the only honest way to make that
+ * claim: the pass rate is measured on a fixed prompt set, not asserted.
+ */
+import { RETRO_HUD_SPACE, RETRO_WORLD, RETRO_WORLD_STYLE_ONLY } from "./retro-equip-graph.ts";
+import type { AdminClient } from "./supabase-admin.ts";
+
+/** Canvas sizes. sunburst bills by pixel area, so these are also the price tiers. */
+export const RETRO_SIZES = {
+  "9:16": { width: 720, height: 1280 },
+  "16:9": { width: 1280, height: 720 },
+  "1:1": { width: 1024, height: 1024 },
+  "4:5": { width: 896, height: 1120 },
+} as const;
+export type RetroAspect = keyof typeof RETRO_SIZES;
+export const isRetroAspect = (v: unknown): v is RetroAspect =>
+  typeof v === "string" && Object.hasOwn(RETRO_SIZES, v);
+
+/**
+ * Words that fight the style from inside the prompt. A user typing "photorealistic lowrider" is
+ * arguing with our own negative list, and the positive instruction usually wins — so strip it
+ * rather than hope. Matched on word boundaries so "cinematography" survives and "cinematic" does not.
+ */
+const CONFLICTS = [
+  "photoreal", "photorealistic", "photo-realistic", "hyperreal", "hyperrealistic", "realistic",
+  "8k", "4k", "uhd", "ultra hd", "high resolution", "highly detailed", "ultra detailed",
+  "cinematic", "bokeh", "depth of field", "ray traced", "raytraced", "ray-tracing", "octane",
+  "unreal engine 5", "ue5", "pbr", "subsurface scattering", "dslr", "35mm", "film grain",
+  "anime", "cel shaded", "cel-shaded", "cartoon", "chibi", "pixel art", "8-bit", "16-bit",
+  "voxel", "minecraft", "roblox", "lego", "claymation", "watercolor", "oil painting",
+];
+
+export function stripConflicts(prompt: string) {
+  const removed: string[] = [];
+  let out = prompt;
+  for (const word of CONFLICTS) {
+    const re = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
+    if (re.test(out)) {
+      removed.push(word);
+      out = out.replace(re, " ");
+    }
+  }
+  return { prompt: out.replace(/\s{2,}/g, " ").replace(/\s+([,.])/g, "$1").trim(), removed };
+}
+
+const FRAMING =
+  "Compose the scene so it reads clearly at a glance: generous headroom, nothing important touching the frame edge.";
+
+/**
+ * EVAL FINDING, 2026-12-06. Sending the approved frame as reference image 1 teaches the model
+ * the rendering — and, unasked, its content. "An empty intersection with palm trees and power
+ * lines" came back with the anchor's character standing in the middle of it, twice. Both
+ * subject-less prompts in the 30-prompt set failed this way and nothing else failed at all,
+ * so content leak from the anchor was the entire gap between 93% and 100%.
+ *
+ * Same defect as the character-reference branding leak in the template, and the same fix:
+ * say which part of a reference image is being borrowed.
+ */
+const ANCHOR_IS_STYLE_ONLY = [
+  "The first reference image is supplied only as an example of how to render: its polygon density, texture resolution, lighting and overall finish.",
+  "Its character, face, clothing, pose, location, props and any wording on it are not part of this scene and must not appear.",
+  "Render exactly what the scene describes and nothing more — if the scene does not mention a person, no person appears in the picture.",
+].join(" ");
+
+/**
+ * Assembles the prompt actually sent to fal. Order matters: the style block first establishes
+ * what kind of image this is, the user's scene second, framing last. Putting the user's words
+ * first lets them set the medium before our rules arrive.
+ */
+export function buildRetroPrompt(
+  userPrompt: string,
+  opts: { reserveHud?: boolean; keepAnchorRoom?: boolean } = {},
+) {
+  const { prompt, removed } = stripConflicts(userPrompt);
+  const scene = prompt || "the room from the reference image, empty and lit as shown";
+  /**
+   * The style lock's fourth sentence names the anchor's actual room — "a dark blue-gray
+   * backstage dressing room, a vanity mirror of warm bulbs at one side, grey low-poly lockers
+   * at the other, one muted teal fluorescent tube overhead, exposed beams". ANCHOR_IS_STYLE_ONLY
+   * contradicts it and mostly wins, which is why a free prompt for a bakery returns a bakery
+   * rather than a locker room. But "mostly" is doing real work: in a 60-frame showcase the
+   * bakery came back containing grey lockers AND a theatrical vanity mirror, the taqueria had
+   * lockers behind the counter, and the teal tube with exposed beams turned up in a hospital
+   * corridor, an airport baggage hall and an indoor swimming pool. Every one scored ~70,
+   * because the grader measures style and the furniture is perfectly on-style.
+   *
+   * Default is now the place-free variant. `keepAnchorRoom: true` restores the old text for the
+   * Outfit Equip template, whose scene genuinely IS that dressing room, and so the A/B that
+   * justified this can be re-run on one deploy.
+   */
+  const world = opts.keepAnchorRoom ? RETRO_WORLD : RETRO_WORLD_STYLE_ONLY;
+  // Off by default. The template reserves HUD margins because something is composited there;
+  // a free prompt has no HUD unless the caller says it is adding one, and reserving dead space
+  // in every frame would quietly crop a third of the picture for nothing.
+  const hud = opts.reserveHud ? ` ${RETRO_HUD_SPACE}` : "";
+  return {
+    prompt: `${world} ${ANCHOR_IS_STYLE_ONLY} Render this scene: ${scene}. ${FRAMING}${hud}`,
+    removed,
+    scene,
+  };
+}
+
+/* ------------------------------------------------------------------ grading */
+
+/** Below this the frame is rerolled rather than shown. Tuned against the live eval set. */
+/**
+ * Set from measurement, not taste (calibration run, 2026-12-06, comparative rubric):
+ *   real product photographs .......... 31, 32   (photoreal flagged)
+ *   nano-banana photoreal composite ... 46       (photoreal flagged)
+ *   15 approved PS2 frames ............ 62 - 71  (no violations)
+ * A 16-point gap between the worst frame we accept and the worst we reject. 58 sits in it with
+ * room on both sides. Re-measure before moving it: a threshold nudged to make a bad frame pass
+ * is how a quality gate quietly becomes decoration.
+ */
+export const RETRO_PASS_SCORE = 58;
+/** Rerolls per request. Each one is a paid image, so this is a spend cap as much as a quality knob. */
+export const RETRO_MAX_REROLLS = 2;
+
+/** A violation is disqualifying on its own — these are the looks Kade has rejected by name. */
+export const HARD_VIOLATIONS = [
+  "photoreal", "cartoon_or_chibi", "voxel_or_blocky", "pixel_art", "cel_shaded", "painterly",
+] as const;
+
+const GRADE_SCHEMA = {
+  type: "object",
+  properties: {
+    geometry: { type: "integer" },
+    texture: { type: "integer" },
+    lighting: { type: "integer" },
+    era: { type: "integer" },
+    violations: { type: "array", items: { type: "string" } },
+    subject_present: { type: "boolean" },
+    note: { type: "string" },
+  },
+  required: ["geometry", "texture", "lighting", "era", "violations", "subject_present"],
+} as const;
+
+/**
+ * CALIBRATION, 2026-12-06. The first rubric scored this in the abstract — "how PS2 is this,
+ * 0 to 100" — and failed all 15 frames we had already approved (mean 55 against a threshold of
+ * 70). Three causes, all worth remembering:
+ *
+ *   · an absolute scale is unanchored. The model has no idea what 100 looks like, so it parks
+ *     everything in the 40-60 band and nothing ever passes;
+ *   · "voxel_or_blocky" fired on the coarse stepped TEXTURE pixels the style block explicitly
+ *     asks for — the grader was punishing the thing we want;
+ *   · "cartoon_or_chibi" fired on stylised faceted faces that have perfectly adult proportions.
+ *
+ * So it is now comparative: the approved frame goes in as image 1 and the candidate as image 2,
+ * and the question is whether they came out of the same renderer. Judges are far better at "same
+ * or not" than at inventing a scale, and it anchors on art Kade has actually signed off.
+ */
+const gradePrompt = (scene: string) =>
+  [
+    "Image 1 is the reference: a frame from the art style we are matching, already approved. Image 2 is a candidate frame.",
+    "Judge only whether image 2 looks like it came out of the same renderer as image 1. Score each axis 0 to 100, where 100 means indistinguishable from image 1 on that axis and 50 means clearly a different renderer.",
+    "geometry: polygon density, flatness of facets, how angular the silhouettes are, human proportions.",
+    "texture: resolution and stepping of the surface textures, how hand-painted they look.",
+    "lighting: flat baked lighting with simple hard shadows, matching image 1's restraint.",
+    "era: the overall low-resolution framebuffer feel, matching image 1.",
+    "Both images are meant to look like a PlayStation 2 game from 2002 to 2004, so low polygon counts, flat facets, coarse stepped texture pixels and simple shading are CORRECT and must score high. Do not treat them as defects.",
+    "violations: list only a genuine departure from image 1's renderer —",
+    "photoreal (actual photographic detail: pores, fabric fibres, real camera blur);",
+    "cartoon_or_chibi (toy body proportions, head taller than about a quarter of the body, baby face — a stylised angular face on an adult body is NOT this);",
+    "voxel_or_blocky (the model is built out of cubes, Minecraft-style grids, cubic heads or limbs — coarse stepped texture pixels painted on a smooth polygon surface are NOT this);",
+    "pixel_art (the whole image is a low-resolution sprite grid rather than a rendered 3D scene);",
+    "cel_shaded (hard ink outlines and flat fill);",
+    "painterly (visible brush strokes or watercolour bleed — flat polygon shading is NOT this).",
+    "An empty violations list is the normal answer for a frame that matches image 1.",
+    `subject_present: true if image 2 actually shows what was asked for: "${scene}".`,
+    "Ignore how attractive or well composed either image is.",
+  ].join(" ");
+
+export type RetroGrade = {
+  score: number;
+  geometry: number;
+  texture: number;
+  lighting: number;
+  era: number;
+  violations: string[];
+  subject_present: boolean;
+  note: string;
+  pass: boolean;
+  graded: boolean;
+};
+
+const clamp = (v: unknown) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
+};
+
+/**
+ * Grades one frame. On any failure to reach or parse the grader it returns graded:false and
+ * pass:true — an unreachable grader must not block a frame the user paid for, and a silently
+ * failing grader is visible in the eval as a collapse in `graded` count rather than as bad art.
+ */
+export async function gradeRetroFrame(
+  admin: AdminClient,
+  args: { imageUrl: string; scene: string; anchorUrl: string },
+): Promise<RetroGrade> {
+  const blank: RetroGrade = {
+    score: 0, geometry: 0, texture: 0, lighting: 0, era: 0,
+    violations: [], subject_present: true, note: "", pass: true, graded: false,
+  };
+
+  // Imported here, not at the top: it pulls Gemini from esm.sh, which would stop
+  // `node --test` from importing this module to check the pure prompt builders.
+  const { ask } = await import("./hat-film-qa-gemini.ts");
+  let raw: Record<string, unknown>;
+  try {
+    raw = (await ask(admin, gradePrompt(args.scene), GRADE_SCHEMA, [args.anchorUrl, args.imageUrl])) as Record<string, unknown>;
+  } catch (error) {
+    return { ...blank, note: String((error as Error)?.message ?? error).slice(0, 200) };
+  }
+
+  const geometry = clamp(raw.geometry);
+  const texture = clamp(raw.texture);
+  const lighting = clamp(raw.lighting);
+  const era = clamp(raw.era);
+  const violations = Array.isArray(raw.violations)
+    ? raw.violations.filter((v): v is string => typeof v === "string")
+        .filter((v) => (HARD_VIOLATIONS as readonly string[]).includes(v))
+    : [];
+  const subject_present = raw.subject_present !== false;
+
+  // Geometry and texture are the two axes a viewer actually reads as "PS2", so they carry the
+  // weight. Era is the most subjective, so it carries the least.
+  const score = Math.round(geometry * 0.35 + texture * 0.35 + lighting * 0.2 + era * 0.1);
+
+  return {
+    score, geometry, texture, lighting, era, violations, subject_present,
+    note: typeof raw.note === "string" ? raw.note.slice(0, 300) : "",
+    pass: score >= RETRO_PASS_SCORE && violations.length === 0 && subject_present,
+    graded: true,
+  };
+}

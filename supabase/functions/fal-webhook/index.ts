@@ -7,8 +7,8 @@ import nacl from "npm:tweetnacl";
 import { checkBrandDropStill } from "../_shared/brand-drop-qa.ts";
 
 import { corsHeaders, createAdminClient, errorMessage, json } from "../_shared/supabase-admin.ts";
-import { finalizeJobIfTerminal, retryHatProviderRefusal, runGraphJob, uploadRemoteAsset } from "../_shared/executor.ts";
-import { getFalRequestTelemetry } from "../_shared/fal.ts";
+import { completeAsyncStep, finalizeJobIfTerminal, retryHatProviderRefusal, runGraphJob, uploadRemoteAsset } from "../_shared/executor.ts";
+import { getFalRequestTelemetry, RETRO_EQUIP_IMAGE_ENDPOINT } from "../_shared/fal.ts";
 
 function decodeBase64Url(value: string) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -161,6 +161,11 @@ Deno.serve(async (req) => {
     const imageUrl = payload?.images?.[0]?.url ?? payload?.image?.url;
     const outputUrl = videoUrl ?? imageUrl;
     if (!outputUrl) throw new Error("Webhook payload had no output URL");
+    if (step.provider_model === RETRO_EQUIP_IMAGE_ENDPOINT && !videoUrl) {
+      const completed = await completeAsyncStep(admin, step as any, requestId, { outputUrl, kind: "image" });
+      if (completed !== false) await runGraphJob(admin, step.job_id);
+      return json({ ok: true });
+    }
     if (!videoUrl) {
       const check = await checkBrandDropStill(admin, step as any, requestId, outputUrl);
       if (check.handled) { await finalizeJobIfTerminal(admin, step.job_id); return json({ok:true,status:"checking"}); }
