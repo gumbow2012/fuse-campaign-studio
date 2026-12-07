@@ -20,7 +20,7 @@
  * modern footage of a game-looking set. Six moves cover what that hardware actually did.
  */
 import { RETRO_WORLD_STYLE_ONLY, RETRO_WORLD_TEXT_ONLY } from "./retro-equip-graph.ts";
-import { lacksSetting, NEUTRAL_SETTING, stripBrands, stripConflicts } from "./retro-engine.ts";
+import { NEUTRAL_SETTING, stripBrands, stripConflicts } from "./retro-engine.ts";
 import type { AdminClient } from "./supabase-admin.ts";
 
 /** Named camera moves a PlayStation 2 game could actually perform. */
@@ -191,7 +191,8 @@ export function buildPolyPrompt(userPrompt: string, opts: { hasReferences?: bool
     : "a slow push in on the subject";
   const scene = prompt || fallback;
   // Same vacuum as the still path: name no place and the model furnishes one from the anchor.
-  const setting = lacksSetting(scene) ? ` ${NEUTRAL_SETTING}` : "";
+  // Same as the still path: a conditional the model evaluates, not a regex gate.
+  const setting = ` ${NEUTRAL_SETTING}`;
   /**
    * The world block changes too, not just the reference clause. RETRO_WORLD_STYLE_ONLY opens
    * "Recreate the rendering of reference image 1" and ends with two sentences about supplied

@@ -235,6 +235,9 @@ Deno.serve(async (req) => {
     const { prompt, removed, brands, scene } = buildRetroPrompt(userPrompt, {
       reserveHud: body.reserve_hud === true,
       keepAnchorRoom: body.keep_anchor_room === true,
+      // Must match what actually goes to the provider below. Without it a call that DOES
+      // send product photos loses the sentences describing them.
+      hasReferences: references.length > 0,
     });
 
     // An already-graded still can be handed straight to the motion stage. Two reasons, both

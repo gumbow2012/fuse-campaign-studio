@@ -183,51 +183,42 @@ const ANCHOR_IS_STYLE_ONLY = [
  * what kind of image this is, the user's scene second, framing last. Putting the user's words
  * first lets them set the medium before our rules arrive.
  */
-/**
- * Words that put a subject somewhere. When a prompt contains none of them, it names a thing
- * and no place — "bape hoodie", "light saber" — and the model has to invent a setting. Left
- * alone it borrows the only setting it can see, which is the anchor image's dressing room:
- * the vanity mirror, the grey lockers and the teal tube, all rendered perfectly on-style and
- * therefore invisible to the grader.
- *
- * Found by Kade typing two words, 2026-12-06. The 60-prompt benchmark missed it completely
- * because every one of those prompts already named a place, so the vacuum never opened.
+/*
+ * PLACE_WORDS / BARE_SUBJECT_WORDS / lacksSetting lived here and are deleted, not disabled.
+ * They were an absence detector: a regex guessing whether the user's prompt named a place,
+ * so we could append a backdrop when it did not. It mis-fired on "ocean with supreme" and
+ * overrode a prompt that names a place, which is the fourth time a heuristic of this shape
+ * has contradicted a user. NEUTRAL_SETTING below states the rule as a conditional instead
+ * and is always sent, so there is nothing left to mis-detect. Do not reintroduce the gate;
+ * if the conditional under-fires, strengthen its wording.
  */
-const PLACE_WORDS =
-  /\b(in|at|on|onto|into|outside|inside|under|beneath|over|above|atop|near|by|beside|behind|front of|past|against|through|across|between|among|along|down|up|street|road|alley|corner|shop|store|room|interior|indoors|outdoors|city|park|lot|field|beach|court|station|stop|yard|garage|kitchen|studio|rooftop|roof|background|backdrop|wall|sky|night|day|sunset|sunrise|dusk|dawn|rain|snow|fog)\b/i;
 
 /**
- * True when the prompt names a thing but nowhere to put it.
+ * OCCURRENCE 12 of the absence-detector class, and the one that finally retires the gate.
  *
- * TWO conditions, not one, and the second is the safety catch. A word list can tell that
- * "a hoodie in a garage" has a place in it, but it cannot tell that "a taqueria" IS one —
- * so on its own it called "a lowrider rolling past a taqueria" place-free and would have
- * appended "place the subject alone on a plain seamless backdrop" to a prompt that names a
- * taqueria. Caught by test, 2026-12-06.
+ * MEASURED 2026-12-07. "ocean with supreme" came back as a man on a flat grey void — no
+ * ocean. PLACE_WORDS has beach and sky in it but not ocean, so lacksSetting() called a prompt
+ * that names a place place-free and we appended "place the subject alone on a plain seamless
+ * studio backdrop" on top of the user's own words. Exactly what occurrence 8 warned about,
+ * and widening the word list only moves the next miss to sea, desert, dunes, pier, mall, gym,
+ * barber shop, taqueria. A regex will never know what a place is; the model already does.
  *
- * The two mistakes are not symmetrical. Adding a backdrop to a prompt that already has a
- * location contradicts the user outright; failing to add one to a bare object risks the
- * anchor's room leaking in, which is the behaviour we had before this existed. So the gate
- * is deliberately narrow: a bare subject only, no place word AND short enough that there is
- * no room in it for a scene — "bape hoodie", "light saber", "chrome hearts cross pendant".
- */
-const BARE_SUBJECT_WORDS = 5;
-
-export function lacksSetting(scene: string) {
-  const words = scene.trim().split(/\s+/).filter(Boolean);
-  return words.length > 0 && words.length <= BARE_SUBJECT_WORDS && !PLACE_WORDS.test(scene);
-}
-
-/**
- * Where a subject goes when the prompt does not say. A plain seamless backdrop, described in
- * the same low-poly vocabulary as the rest of the style lock, so it reads as a deliberate
- * product shot rather than a borrowed room.
+ * So there is no gate any more. Both rules are stated as conditionals the model evaluates
+ * against the prompt itself, and they are sent every time. When the prompt names a location
+ * the first clause is simply false and costs nothing — which is the same argument that made
+ * the invented-person sentence unconditional, and it held.
+ *
+ * Second clause is new and fixes the other half of the same run: "supreme shirt", "bape
+ * hoodie" and "ocean with supreme" each invented a person, and all three invented the SAME
+ * young man. Nobody asking for a hoodie asked for a model to be in the picture.
  */
 export const NEUTRAL_SETTING =
-  "The prompt names no location, so do not invent a room and do not borrow the one in reference image 1: " +
-  "place the subject alone on a plain seamless studio backdrop of one flat neutral colour, " +
-  "with a soft even light, a simple contact shadow beneath it, and no furniture, props, walls, " +
-  "windows, mirrors, lockers, ceiling lights or background objects of any kind.";
+  "If the scene names no location, do not invent a room and do not borrow the one in reference image 1: " +
+  "put the subject alone on a plain seamless studio backdrop of one flat neutral colour, with soft even " +
+  "light, a simple contact shadow beneath it, and no furniture, props, walls, windows, mirrors, lockers, " +
+  "ceiling lights or background objects of any kind. " +
+  "If the scene names no person, no person appears: show the garment, product or object on its own, " +
+  "unworn, with no body, model, mannequin, hands or limbs anywhere in the frame.";
 
 export function buildRetroPrompt(
   userPrompt: string,
@@ -270,7 +261,7 @@ export function buildRetroPrompt(
       ? RETRO_WORLD_STYLE_ONLY
       : RETRO_WORLD_ANCHOR_ONLY;
   // A prompt with no place in it leaves a vacuum the anchor image fills. Fill it ourselves.
-  const setting = !opts.keepAnchorRoom && lacksSetting(scene) ? ` ${NEUTRAL_SETTING}` : "";
+  const setting = opts.keepAnchorRoom ? "" : ` ${NEUTRAL_SETTING}`;
   // Off by default. The template reserves HUD margins because something is composited there;
   // a free prompt has no HUD unless the caller says it is adding one, and reserving dead space
   // in every frame would quietly crop a third of the picture for nothing.
