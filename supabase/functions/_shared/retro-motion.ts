@@ -302,7 +302,19 @@ export const clipPrompt = (scene: string, motion: RetroMotion | null, hasOpening
       ? "scene_preserved: compare what you just described in final_moment_description against image 2, the opening frame. True only if the clip ends in the same place, the same subject, the same clothing and the same time of day and weather. False if the clip moves to a different location, goes indoors or outdoors, swaps the background, changes the lighting conditions of the world, or replaces or re-dresses the subject. If the subject is an object rather than a person, this also covers the object itself: false if its colour, shape, logo, lettering, material or the number of items present is different at the end than in image 2, even when the setting is untouched. Camera movement around a scene is not a scene change; arriving somewhere else is."
       : "scene_preserved: compare what you just described in final_moment_description against the requested scene quoted below, and against how the clip itself opens. True only if the clip still shows that scene at the end — the same place, the same subject, the same time of day and weather it established. False if it arrives somewhere else, swaps the background, goes indoors or outdoors, or replaces or re-dresses the subject partway through. If the subject is an object, false if its colour, shape, lettering or the number of items present changes during the clip. Camera movement around a scene is not a scene change; arriving somewhere else is.",
     "scene_change_description: if scene_preserved is false, say in one sentence where it started and where it ended up.",
-    "drifts: true if the rendering changes character over the clip IN EITHER DIRECTION. Richer: smoother, better lit, more detailed, more photographic. Poorer: surface textures dropping away to untextured flat-shaded polygons, detail disappearing, the picture becoming simpler or more abstract than the opening frame. Either is drift. A clip that holds its look evenly from start to finish is false, however stylised it is.",
+    // OCCURRENCE 11, found by running the grader instead of trusting it. Fixing scene_preserved
+    // above left this line still saying "than the opening frame" unconditionally — so on the
+    // no-opening branch, half the definition of drift pointed at an image the judge was never
+    // given. Measured 2026-12-07: across 16 Studio clips graded on that branch, `drifts` came
+    // back false 16 times, including on 8 clips hand-observed to smooth into a modern render in
+    // their last second. A test whose "Poorer" half is unresolvable does not report Poorer.
+    //
+    // The clip always contains its own first second, so the comparison is now anchored to that
+    // instead: self-contained, and true on both branches.
+    "drifts: compare the LAST second of the clip against its FIRST second. True if the rendering changes character between them IN EITHER DIRECTION. Richer: smoother, better lit, more detailed, more photographic at the end than at the start. Poorer: surface textures dropping away to untextured flat-shaded polygons, detail disappearing, the picture becoming simpler or more abstract at the end than at the start. Either is drift. A clip whose last second renders the same way as its first second is false, however stylised it is.",
+    hasOpening
+      ? "When judging drifts you may also compare against image 2, the opening frame, which is the look the clip was supposed to hold."
+      : "You have no opening-frame image for this clip, so judge drifts from the clip itself: its own first second is the look it was supposed to hold.",
     "drift_starts_at_fraction: if drifts is true, roughly how far into the clip the change becomes visible, from 0 at the start to 1 at the end.",
     "drift_description: if drifts is true, what changed, in one sentence.",
     "violations: list only a genuine departure from image 1's renderer at any point in the clip —",

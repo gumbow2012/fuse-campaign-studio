@@ -98,6 +98,37 @@ Deno.serve(async (req) => {
       return json({ clip_request_id: requestId, status, url, motion, grade, passed: grade.pass });
     }
 
+    /**
+     * Grades a clip we already have a URL for, instead of one this function submitted.
+     *
+     * Added 2026-12-07 to check the grader against clips whose correct answer is independently
+     * known — the eight Poly clips hand-graded during the 2026-12-06 measurement run. Without
+     * it the grader could only ever be exercised by spending $2.37 on a fresh clip, which is a
+     * poor way to test a judge.
+     *
+     * Behind the same seed code as clip_submit, and strictly less powerful than it: this spends
+     * one Gemini call and never touches a video provider, so it cannot bill anybody. Pass
+     * `motion` only if a move from our vocabulary was actually asked for; omit it (as Studio
+     * Poly does) and the camera question is dropped rather than graded against a default. Omit
+     * `still_url` and scene_preserved is judged against the scene instead of an opening frame.
+     */
+    if (body.action === "grade_url") {
+      const clipUrl = typeof body.clip_url === "string" ? body.clip_url.trim() : "";
+      if (!clipUrl) throw new Error("grade_url needs a clip_url");
+      const scene = typeof body.scene === "string" && body.scene.trim()
+        ? body.scene.trim()
+        : buildRetroPrompt(userPrompt).scene;
+      const grade = await gradeRetroClip(admin, {
+        clipUrl,
+        anchorUrl: styleGuideUrl,
+        scene,
+        openingUrl: typeof body.still_url === "string" ? body.still_url : undefined,
+        motion: isRetroMotion(body.motion) ? body.motion : null,
+        passScore: RETRO_PASS_SCORE,
+      });
+      return json({ clip_url: clipUrl, scene, grade, passed: grade.pass });
+    }
+
     // Finds work that was paid for but lost when its caller died. Not a routine path.
     if (body.action === "clip_list") {
       const items = await listFalRequests(RETRO_CLIP_ENDPOINT);

@@ -376,7 +376,17 @@ async function generatePreviewThumbnail(admin: AdminClient, row: any): Promise<b
  */
 const POLY_AUTO_REROLL = false;
 
-/** Below this the clip is called a miss. Matches the retro-engine clip gate. */
+/**
+ * Below this the clip is called a miss.
+ *
+ * 70 is ABOVE THE GRADER'S OBSERVED RANGE and that is a known problem, left in place only
+ * because nothing customer-facing reads this verdict (see SHOW_QUALITY_NOTICE in
+ * GenerationStudio.tsx). Across 33 grader calls on 2026-12-07 no clip scored above 73 and most
+ * landed between 55 and 67 — the judge itself reported "compressed evaluation ratings toward
+ * scale center" — so at 70 nearly everything fails, including the two clips good enough to put
+ * on the Originals preview page. Re-anchor this to the grader's real distribution when the
+ * grader is made to discriminate; raising or lowering it now would only move noise around.
+ */
 const POLY_PASS_SCORE = 70;
 
 /**
@@ -1204,6 +1214,8 @@ Deno.serve(async (req) => {
       action?: string;
       generationId?: string;
       generationIds?: string[];
+      /** `grade` only: re-grade rows that already carry a verdict. */
+      force?: boolean;
       limit?: number;
       cursor?: { createdAt?: unknown; id?: unknown };
     };
@@ -1359,6 +1371,63 @@ Deno.serve(async (req) => {
         .not("output_url", "is", null);
 
       return json({ processed, remaining: count ?? 0 });
+    }
+
+    /**
+     * Admin/dev-only backfill for `quality`. Grading runs automatically at completion from now
+     * on, so this exists for two cases that matter and no others:
+     *
+     *   1. clips finished BEFORE grading shipped. Eight Poly clips from the 2026-12-06
+     *      measurement run are in that state, and they are the only clips whose correct answer
+     *      is independently known (hand-graded at the time), so they are how the grader itself
+     *      gets checked;
+     *   2. a clip whose grade is NULL because the grader was unreachable when it completed.
+     *
+     * Costs a Gemini call per clip and nothing else — it never touches a video provider, never
+     * regenerates and never bills credits, so it cannot quietly spend $2.37. `force` re-grades
+     * rows that already have a verdict; without it, gradePolyClip's own guard skips them, so
+     * repeated calls are free.
+     */
+    if (action === "grade") {
+      if (!privileged) throw new Error("Admin access required");
+      const ids = Array.isArray(body.generationIds)
+        ? body.generationIds.map((id) => String(id)).filter(Boolean).slice(0, 25)
+        : [];
+
+      let query = admin
+        .from("studio_generations")
+        .select("*")
+        .eq("status", "complete")
+        .eq("output_type", "video");
+      // No ids means "every ungraded Poly clip", newest first. Explicit ids skip the NULL
+      // filter so a named row can be re-graded with force.
+      query = ids.length ? query.in("id", ids) : query.is("quality", null);
+      const { data: rows, error } = await query
+        .order("created_at", { ascending: false })
+        .limit(25);
+      if (error) throw new Error(error.message);
+
+      const force = body.force === true;
+      const targets = (rows ?? []).filter((row: any) => row.input_payload?.video_model === "poly-2.5");
+      // Serial, not concurrent: this is a manual backfill of at most 25 rows and the grader
+      // reads a whole video per call. Nothing is waiting on it.
+      for (const row of targets) {
+        await gradePolyClip(admin, force ? { ...row, quality: null } : row);
+      }
+
+      const { data: after } = await admin
+        .from("studio_generations")
+        .select("id, prompt, quality")
+        .in("id", targets.map((row: any) => row.id));
+
+      return json({
+        requested: targets.length,
+        results: (after ?? []).map((row: any) => ({
+          id: row.id,
+          scene: String(row.prompt ?? "").slice(0, 120),
+          quality: row.quality ?? null,
+        })),
+      });
     }
 
 

@@ -379,6 +379,33 @@ type GenerationQuality = {
 };
 
 /**
+ * THE NOTICE IS OFF. Measured, not assumed — read this before turning it on.
+ *
+ * The grader was run twice over the same 16 Poly clips on 2026-12-07 (8 from before the
+ * text-to-video drift fix, 8 from after, same 8 scenes in each batch). Results:
+ *
+ *   • the pass/fail verdict FLIPPED on 4 of the 16 clips between the two runs, on byte-identical
+ *     input. Scores moved by a mean of 5.1 points and as much as 14, while the pass threshold
+ *     discriminates at 1 point (58 passes, 57 fails). The verdict is score noise, not a reading;
+ *   • it did not separate the batches: 6/8 vs 6/8 on the first run, 4/8 vs 4/8 on the second,
+ *     where the whole point of the drift fix was that the second batch is better;
+ *   • `drifts` returned false on all 16 clips in BOTH runs — including 8 hand-observed to smooth
+ *     into a modern render in their final second. Anchoring the drift question to the clip's own
+ *     first second instead of an opening-frame image it was never given (occurrence 11 of the
+ *     dangling-pointer family) did not change that. It still never fires.
+ *
+ * Whether the grader or the hand grades are right about any single clip is beside the point: a
+ * judge that contradicts itself on a quarter of its own inputs cannot be shown to a customer. At
+ * these numbers the notice would put an amber warning on roughly half the good clips and stay
+ * silent on bad ones, which is worse than showing nothing.
+ *
+ * Grades are still COLLECTED on every Poly clip — that costs one Gemini call, harms nothing, and
+ * is the data needed to make the judge work. Turn this on when a re-run shows the verdict stable
+ * across runs and separating known-good from known-bad clips, not before.
+ */
+const SHOW_QUALITY_NOTICE = false;
+
+/**
  * Says what the grader found, and only when it found a problem.
  *
  * A pass gets NO badge. A green tick on a clip the customer can already see is noise, and worse,
@@ -393,6 +420,7 @@ type GenerationQuality = {
  * references back into the composer, where the cost is shown before they press Run.
  */
 function QualityNotice({ quality }: { quality: GenerationQuality }) {
+  if (!SHOW_QUALITY_NOTICE) return null;
   if (quality.pass !== false) return null;
   const reasons = [
     quality.scene_preserved === false
