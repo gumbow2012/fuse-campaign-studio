@@ -2,6 +2,7 @@ import { CreditCost } from "@/components/credits/CreditCost";
 import { useCreditAction } from "@/hooks/useCreditAction";
 import { StudioSettingPill } from "@/components/studio/StudioSettingPill";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MAX_BATCH_SIZE, batchTotal, clampBatch } from "@/lib/studio/batchCost";
 import { readStudioGalleryCache, writeStudioGalleryCache } from "@/lib/studioGalleryCache";
 import {
   readPublicFailure,
@@ -29,6 +30,7 @@ import {
   ImageIcon,
   Images,
   Loader2,
+  Minus,
   Plus,
   RefreshCw,
   Sparkles,
@@ -39,6 +41,8 @@ import {
   VolumeX,
   Wand2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import {
   DndContext,
@@ -348,6 +352,23 @@ const MODEL_GROUPS: { title: string; models: StudioModel[] }[] = [
     models: STUDIO_MODELS.filter((e) => e.kind === "video" && !FUSE_MODEL_KEYS.includes(e.key)),
   },
 ].filter((group) => group.models.length > 0);
+
+/*
+ * Models that carry a NEW tag in the picker. A hand-kept list on purpose — nothing in
+ * the model record says when it shipped, and inferring "new" from array order would
+ * relabel every model the next time someone reorders the list. Prune it by hand.
+ */
+/*
+ * Gallery density. Static class strings, never interpolated — Tailwind scans source
+ * text, so a built-up `grid-cols-${n}` is silently dropped from the stylesheet.
+ */
+const GRID_ZOOM_LEVELS = [
+  { label: "Large", cols: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" },
+  { label: "Medium", cols: "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6" },
+  { label: "Small", cols: "grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10" },
+] as const;
+
+const NEW_MODEL_KEYS: StudioModelKey[] = ["poly-2.5", "seedream-v5-flash", "seedance-2.5", "retro-ps2"];
 
 const studioModelLabel = (payload: unknown): string | null => {
   const row = (payload ?? {}) as Record<string, unknown>;
@@ -1143,6 +1164,14 @@ export default function GenerationStudio(
   const [generateAudio, setGenerateAudio] = useState(true);
   /** VIDEO only — optional camera movement instruction appended to the prompt. */
   const [cameraMovementId, setCameraMovementId] = useState<string>(DEFAULT_CAMERA_MOVEMENT_ID);
+  /*
+   * How many generations one click starts. Each one is a separate charged request,
+   * so this multiplies real money — see batchCredits / handleGenerate below. Defaults
+   * to 1, which is why the classic shell (no batch control) is unaffected.
+   */
+  const [batchSize, setBatchSize] = useState(1);
+  /** Grid density for the v2 gallery. Index into GRID_ZOOM_LEVELS. */
+  const [gridZoom, setGridZoom] = useState(1);
 
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [library, setLibrary] = useState<string[]>(() => readReferenceLibrary());
@@ -1226,7 +1255,14 @@ export default function GenerationStudio(
    * loaded list in place — the 5s poll refreshes statuses without collapsing
    * loaded pages. Load More appends the next page strictly after nextCursor.
    */
-  const PAGE_SIZE = 24;
+  /*
+   * Fetch 60 so the grid lands full and scrolling has somewhere to go. The cache
+   * slice below stays at 24 ON PURPOSE: it writes to localStorage, and 60 rows of
+   * generation JSON is a quota failure waiting to happen — which would throw inside
+   * an effect and take the gallery with it.
+   */
+  const PAGE_SIZE = 60;
+  const GALLERY_CACHE_ROWS = 24;
   type ListCursor = { createdAt: string; id: string };
   const nextCursorRef = useRef<ListCursor | null>(null);
   /** GS-PERF8: page-1 cursor, kept current by every loadQueue — used for the SWR cache. */
@@ -1296,6 +1332,37 @@ export default function GenerationStudio(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /*
+   * Infinite scroll for the v2 gallery. Declared here, above the layout branch,
+   * because hooks cannot live inside a conditional return.
+   *
+   * loadMoreRef is read through a ref rather than a dependency so the observer is
+   * built once; re-creating it on every loadingMore flip makes it fire twice and
+   * fetch the same page under two cursors. rootMargin starts the fetch a screen
+   * early, so the grid never visibly runs out.
+   */
+  const infiniteSentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
+  const canLoadMore = hasMore && !loadingMore;
+  const canLoadMoreRef = useRef(canLoadMore);
+  canLoadMoreRef.current = canLoadMore;
+
+  useEffect(() => {
+    const node = infiniteSentinelRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && canLoadMoreRef.current) {
+          void loadMoreRef.current();
+        }
+      },
+      { rootMargin: "900px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [variant]);
+
   const hasInFlight = generations.some((entry) => entry.status === "queued" || entry.status === "running");
 
   /**
@@ -1305,7 +1372,20 @@ export default function GenerationStudio(
    */
   const { user, hasAppAccess } = useAuth();
   const creditAction = useCreditAction();
-  const buttonCredits = hasAppAccess ? 0 : estimatedCredits;
+  /*
+   * A batch of N starts N separately-charged generations, so every number the user
+   * sees before clicking has to be the BATCH total, not the per-image price. Getting
+   * this wrong quotes a quarter of the real cost.
+   */
+  /*
+   * QUOTE == CHARGE. One clamped number feeds both the price shown and the loop that
+   * actually spends, so the two can never disagree. Multiplying the quote by raw
+   * batchSize while the loop clamped would quote for runs that never happen.
+   */
+  const effectiveBatch = clampBatch(batchSize);
+  const batchCredits = batchTotal(estimatedCredits, batchSize);
+  const batchCostUsd = batchTotal(estimatedCostUsd, batchSize);
+  const buttonCredits = hasAppAccess ? 0 : (batchCredits ?? 0);
   /** Admin/dev — the only viewers of raw provider diagnostics. */
   const isPrivilegedUser = hasAppAccess;
 
@@ -1338,7 +1418,7 @@ export default function GenerationStudio(
   useEffect(() => {
     const userId = user?.id;
     if (!userId || !generations.length) return;
-    writeStudioGalleryCache(userId, generations.slice(0, PAGE_SIZE), page1CursorRef.current);
+    writeStudioGalleryCache(userId, generations.slice(0, GALLERY_CACHE_ROWS), page1CursorRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generations, user?.id]);
 
@@ -1871,31 +1951,44 @@ export default function GenerationStudio(
         : {}),
     };
 
-    // Non-blocking: fire and let the queue poll pick it up.
+    /*
+     * Batch: each iteration is its own charged "start". Sequential, not Promise.all,
+     * for two reasons that both cost money if ignored — the server checks the balance
+     * per request, so parallel starts can race past a balance that only covered some
+     * of them; and a 402 must STOP the run, or a batch of 4 on an empty account fires
+     * four doomed requests and four identical error toasts.
+     */
+    const runs = effectiveBatch; // the exact number the user was quoted for
     void (async () => {
-      try {
-        const data = await callStudio(payload);
-        const generation = data?.generation as Generation | undefined;
-        if (generation) {
-          setGenerations((prev) => [generation, ...prev.filter((e) => e.id !== generation.id)]);
-        }
-      } catch (error) {
-        const status = error instanceof StudioRequestError ? error.status : undefined;
-        if (status === 402) {
-          toast.error("Not enough credits", {
-            description: "Top up your credits to run this generation.",
-            action: {
-              label: "Buy credits",
-              onClick: () => window.location.assign("/membership"),
-            },
-          });
+      let started = 0;
+      for (let index = 0; index < runs; index += 1) {
+        try {
+          const data = await callStudio(payload);
+          const generation = data?.generation as Generation | undefined;
+          if (generation) {
+            setGenerations((prev) => [generation, ...prev.filter((e) => e.id !== generation.id)]);
+          }
+          started += 1;
+        } catch (error) {
+          const status = error instanceof StudioRequestError ? error.status : undefined;
+          if (status === 402) {
+            toast.error("Not enough credits", {
+              description: started
+                ? `Started ${started} of ${runs}. Top up to run the rest.`
+                : "Top up your credits to run this generation.",
+              action: {
+                label: "Buy credits",
+                onClick: () => window.location.assign("/membership"),
+              },
+            });
+            return;
+          }
+          toast.error(error instanceof Error ? error.message : "Could not start the generation");
           return;
         }
-        toast.error(error instanceof Error ? error.message : "Could not start the generation");
       }
+      toast.success(runs > 1 ? `${runs} added to the queue` : "Added to the queue");
     })();
-
-    toast.success("Added to the queue");
   };
 
   const assets = useMemo(() => {
@@ -2193,6 +2286,31 @@ export default function GenerationStudio(
         <div className="relative min-h-[calc(100vh-4rem)]">
           {/* Floating filter controls, top right — Higgsfield's Filter / View slot. */}
           <div className="pointer-events-none sticky top-2 z-30 flex justify-end gap-2 px-3">
+            <div className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-white/12 bg-black/60 p-0.5 backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={() => setGridZoom((level) => Math.max(0, level - 1))}
+                disabled={gridZoom === 0}
+                aria-label="Zoom in — fewer, larger tiles"
+                title="Zoom in"
+                className="rounded-lg px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
+              >
+                <ZoomIn size={14} />
+              </button>
+              <span className="w-[52px] select-none text-center font-display text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                {GRID_ZOOM_LEVELS[gridZoom].label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setGridZoom((level) => Math.min(GRID_ZOOM_LEVELS.length - 1, level + 1))}
+                disabled={gridZoom === GRID_ZOOM_LEVELS.length - 1}
+                aria-label="Zoom out — more, smaller tiles"
+                title="Zoom out"
+                className="rounded-lg px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
+              >
+                <ZoomOut size={14} />
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setFavoritesOnly((prev) => !prev)}
@@ -2211,7 +2329,7 @@ export default function GenerationStudio(
 
           {/* Full-bleed gallery. 3px gutters so tiles read as one sheet, as in the reference. */}
           {visibleGenerations.length ? (
-            <div className="-mt-9 grid grid-cols-2 gap-[3px] pb-[260px] sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            <div className={cn("-mt-9 grid gap-[3px]", GRID_ZOOM_LEVELS[gridZoom].cols)}>
               {visibleGenerations.map((generation, index) => (
                 <MemoizedGenerationCard
                   key={generation.id}
@@ -2235,19 +2353,23 @@ export default function GenerationStudio(
             </div>
           )}
 
-          {hasMore && visibleGenerations.length ? (
-            <div className="-mt-[220px] mb-[180px] flex justify-center">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void loadMore()}
-                disabled={loadingMore}
-                className="border-white/15 bg-black/70 backdrop-blur-xl"
-              >
-                {loadingMore ? "Loading…" : "Load more"}
-              </Button>
-            </div>
-          ) : null}
+          {/*
+            * Auto-load sentinel. Sits BELOW the grid and above the composer's gutter,
+            * so it enters the viewport while there is still a screen of images left.
+            * No "Load more" button: the observer above does it on scroll.
+            */}
+          <div ref={infiniteSentinelRef} aria-hidden="true" className="h-px w-full" />
+          <div className="flex h-[240px] items-start justify-center pt-6">
+            {loadingMore ? (
+              <span className="flex items-center gap-2 text-[12px] uppercase tracking-[0.12em] text-muted-foreground">
+                <Loader2 size={14} className="animate-spin" /> Loading
+              </span>
+            ) : !hasMore && visibleGenerations.length ? (
+              <span className="text-[12px] uppercase tracking-[0.12em] text-muted-foreground/60">
+                End of gallery
+              </span>
+            ) : null}
+          </div>
 
           {/* THE COMPOSER — everything the left rail used to hold. */}
           <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-4">
@@ -2313,8 +2435,13 @@ export default function GenerationStudio(
                                 {entry.kind === "image" ? <ImageIcon size={15} /> : <Video size={15} />}
                               </span>
                               <span className="min-w-0">
-                                <span className="block font-display text-[15px] font-semibold tracking-[0.02em] text-foreground">
-                                  {entry.label}
+                                <span className="flex items-center gap-1.5 font-display text-[15px] font-semibold tracking-[0.02em] text-foreground">
+                                  <span className="truncate">{entry.label}</span>
+                                  {NEW_MODEL_KEYS.includes(entry.key) ? (
+                                    <span className="shrink-0 rounded-full border border-[hsl(var(--electric-blue)/0.5)] bg-[hsl(var(--electric-blue)/0.15)] px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-[0.12em] text-[hsl(var(--electric-cyan))]">
+                                      New
+                                    </span>
+                                  ) : null}
                                 </span>
                                 <span className="block text-[13px] text-muted-foreground">{entry.blurb}</span>
                               </span>
@@ -2337,8 +2464,14 @@ export default function GenerationStudio(
                     <PopoverContent
                       align="start"
                       side="top"
-                      className="w-48 border-white/12 bg-background/95 p-1.5 backdrop-blur-xl"
+                      className="w-[320px] border-white/12 bg-background/95 p-1.5 backdrop-blur-xl"
                     >
+                      {/*
+                        * Two fixed columns. The old menu let the ratio and its note share
+                        * one flexible row, so "16:9" collided with "YouTube / cinematic /
+                        * banners" and the note wrapped to three lines against the number.
+                        * Ratio gets a fixed 44px gutter; the note takes the rest on one line.
+                        */}
                       {ASPECT_OPTIONS.map((option) => (
                         <button
                           key={option.value}
@@ -2348,14 +2481,25 @@ export default function GenerationStudio(
                             setAspectOpen(false);
                           }}
                           className={cn(
-                            "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-display text-[13px] font-semibold tracking-[0.04em] transition-colors",
+                            "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors",
                             option.value === aspectRatio
-                              ? "bg-[hsl(var(--electric-blue)/0.15)] text-[hsl(var(--electric-cyan))]"
-                              : "text-foreground/85 hover:bg-white/[0.06]",
+                              ? "bg-[hsl(var(--electric-blue)/0.15)]"
+                              : "hover:bg-white/[0.06]",
                           )}
                         >
-                          {option.value === "auto" ? "AUTO" : option.value}
-                          <span className="text-[11px] font-normal text-muted-foreground">{option.note}</span>
+                          <span
+                            className={cn(
+                              "w-[44px] shrink-0 font-display text-[13px] font-semibold tracking-[0.04em] tabular-nums",
+                              option.value === aspectRatio
+                                ? "text-[hsl(var(--electric-cyan))]"
+                                : "text-foreground/90",
+                            )}
+                          >
+                            {option.value === "auto" ? "AUTO" : option.value}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
+                            {option.note}
+                          </span>
                         </button>
                       ))}
                     </PopoverContent>
@@ -2382,9 +2526,40 @@ export default function GenerationStudio(
                   </div>
                 ) : null}
 
+                {/*
+                  * Batch size. Every step is another charged generation, so the cost
+                  * beside it and the button's own credit figure both read the batch
+                  * total — never the per-image price.
+                  */}
+                <div className="flex shrink-0 items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setBatchSize((n) => Math.max(1, n - 1))}
+                    disabled={batchSize <= 1}
+                    aria-label="Fewer generations"
+                    className="rounded-md px-2 py-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
+                  >
+                    <Minus size={13} />
+                  </button>
+                  <span className="min-w-[34px] text-center font-display text-[12px] font-semibold tabular-nums tracking-[0.05em] text-foreground">
+                    {batchSize}
+                    <span className="text-muted-foreground">/{MAX_BATCH_SIZE}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBatchSize((n) => Math.min(MAX_BATCH_SIZE, n + 1))}
+                    disabled={batchSize >= MAX_BATCH_SIZE}
+                    aria-label="More generations"
+                    className="rounded-md px-2 py-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+
                 <div className="ml-auto flex items-center gap-3">
                   <span className="hidden text-[12px] text-[hsl(var(--electric-cyan))] sm:block">
-                    {costPreview(estimatedCredits, estimatedCostUsd)}
+                    {costPreview(batchCredits, batchCostUsd)}
+                    {batchSize > 1 ? <span className="text-muted-foreground"> · {batchSize}×</span> : null}
                   </span>
                   <Button
                     onClick={() => creditAction.commit(buttonCredits, handleGenerate)}
