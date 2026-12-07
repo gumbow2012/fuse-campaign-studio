@@ -304,10 +304,9 @@ const GRADE_SCHEMA = {
     era: { type: "integer" },
     violations: { type: "array", items: { type: "string" } },
     subject_present: { type: "boolean" },
-    character_copied: { type: "boolean" },
     note: { type: "string" },
   },
-  required: ["geometry", "texture", "lighting", "era", "violations", "subject_present", "character_copied"],
+  required: ["geometry", "texture", "lighting", "era", "violations", "subject_present"],
 } as const;
 
 /**
@@ -343,17 +342,6 @@ const gradePrompt = (scene: string) =>
     "painterly (visible brush strokes or watercolour bleed — flat polygon shading is NOT this).",
     "An empty violations list is the normal answer for a frame that matches image 1.",
     `subject_present: true if image 2 actually shows what was asked for: "${scene}".`,
-    // Asked apart from the four axes on purpose. Those axes reward image 2 for resembling
-    // image 1 — "100 means indistinguishable" — so a copied character SCORES WELL on them.
-    // The grader could not see this failure; that is why the 12-07 sweep passed 119/119 while
-    // the anchor's woman was being reproduced wholesale. Identity is a separate question from
-    // renderer, and has to be asked as one.
-    "character_copied: the two images must share a RENDERER, never a CAST. Set this true if any",
-    "person in image 2 is recognisably the same individual as a person in image 1 — the same face,",
-    "the same hairstyle, or the same distinctive combination of garments, jewellery and footwear.",
-    `Judge this against the scene only: "${scene}". If the scene did not ask for that person,`,
-    "a resemblance is a copy and this is true. Two different people who merely share the flat",
-    "faceted art style are NOT a copy; this is about who they are, not how they are drawn.",
     "Ignore how attractive or well composed either image is.",
   ].join(" ");
 
@@ -366,6 +354,8 @@ export type RetroGrade = {
   violations: string[];
   subject_present: boolean;
   character_copied: boolean;
+  shared_traits: string[];
+  identity_checked: boolean;
   note: string;
   pass: boolean;
   graded: boolean;
@@ -381,13 +371,94 @@ const clamp = (v: unknown) => {
  * pass:true — an unreachable grader must not block a frame the user paid for, and a silently
  * failing grader is visible in the eval as a collapse in `graded` count rather than as bad art.
  */
+/**
+ * Identity check — a SEPARATE Gemini call, and it has to be.
+ *
+ * MEASURED 2026-12-07. character_copied was first added as a field on the similarity rubric and
+ * it did not work: it returned "clean" for the anchor graded AGAINST ITSELF, the strongest
+ * positive that exists. The reason is the rubric's own framing. That prompt opens "judge only
+ * whether image 2 looks like it came out of the same renderer as image 1" and defines 100 as
+ * "indistinguishable from image 1". The model is in measure-sameness mode, where matching is
+ * the good answer, and it reads a question about identity as one more similarity axis.
+ *
+ * You cannot ask "are these too alike?" inside a rubric that rewards alikeness. So this is its
+ * own call, with no scoring language in it at all, and the word style appears only to be set
+ * aside. One extra Gemini call per frame; those are negligible next to a generation.
+ *
+ * ALWAYS run the positive control after touching this prompt: grade the anchor against itself
+ * and confirm it comes back same_character true. A detector that cannot fire is worse than no
+ * detector, because it produces a clean number that gets believed.
+ */
+const IDENTITY_SCHEMA = {
+  type: "object",
+  properties: {
+    people_in_image_2: { type: "integer" },
+    same_character: { type: "boolean" },
+    shared_traits: { type: "array", items: { type: "string" } },
+    reasoning: { type: "string" },
+  },
+  required: ["people_in_image_2", "same_character", "shared_traits"],
+} as const;
+
+const identityPrompt = (scene: string) =>
+  [
+    "These are two frames from the same video game. Both are built by the same artist in the same",
+    "art style, so they WILL look alike in rendering. That is expected and is not what you are",
+    "judging. Ignore polygon count, texture resolution, lighting and colour grading entirely.",
+    "You are the casting director. Your only question is WHO is on screen.",
+    "people_in_image_2: how many people are visible in image 2. Use 0 if it shows no person.",
+    "same_character: true if image 2 shows the SAME CHARACTER as a person in image 1 — the studio",
+    "reusing one character model rather than building a new one. Judge it the way a player would:",
+    "the same face and hairstyle, or the same distinctive outfit worn the same way, means the same",
+    "character. Two different people in matching art style are NOT the same character. If image 2",
+    "shows no person at all, same_character is false.",
+    "shared_traits: name each specific feature the two share — for example \"twist/dreadlock hair\",",
+    "\"hoop earrings\", \"olive cargo trousers\", \"chunky white low-top sneakers\", \"denim jacket\".",
+    "List them even when you answer false; an empty list means the two have nothing in common.",
+    `For context, image 2 was generated for this scene: "${scene}". A scene that does not describe`,
+    "a particular person has no reason to show the person from image 1.",
+  ].join(" ");
+
+export type RetroIdentity = {
+  same_character: boolean;
+  people_in_image_2: number;
+  shared_traits: string[];
+  checked: boolean;
+};
+
+/**
+ * Returns checked:false on any failure. The CALLER decides what an unchecked frame means;
+ * this must never report "clean" for a check that did not happen.
+ */
+export async function checkRetroIdentity(
+  admin: AdminClient,
+  args: { imageUrl: string; scene: string; anchorUrl: string },
+): Promise<RetroIdentity> {
+  const { ask } = await import("./hat-film-qa-gemini.ts");
+  try {
+    const raw = (await ask(admin, identityPrompt(args.scene), IDENTITY_SCHEMA,
+      [args.anchorUrl, args.imageUrl])) as Record<string, unknown>;
+    return {
+      same_character: raw.same_character === true,
+      people_in_image_2: Number(raw.people_in_image_2) || 0,
+      shared_traits: Array.isArray(raw.shared_traits)
+        ? raw.shared_traits.filter((t): t is string => typeof t === "string").slice(0, 12)
+        : [],
+      checked: true,
+    };
+  } catch {
+    return { same_character: false, people_in_image_2: 0, shared_traits: [], checked: false };
+  }
+}
+
 export async function gradeRetroFrame(
   admin: AdminClient,
   args: { imageUrl: string; scene: string; anchorUrl: string },
 ): Promise<RetroGrade> {
   const blank: RetroGrade = {
     score: 0, geometry: 0, texture: 0, lighting: 0, era: 0,
-    violations: [], subject_present: true, character_copied: false, note: "", pass: true, graded: false,
+    violations: [], subject_present: true, character_copied: false, shared_traits: [],
+    identity_checked: false, note: "", pass: true, graded: false,
   };
 
   // Imported here, not at the top: it pulls Gemini from esm.sh, which would stop
@@ -409,9 +480,9 @@ export async function gradeRetroFrame(
         .filter((v) => (HARD_VIOLATIONS as readonly string[]).includes(v))
     : [];
   const subject_present = raw.subject_present !== false;
-  // Defaults FALSE, unlike subject_present: an unparseable grader must not silently assert
-  // that a frame is clean of the leak it exists to catch.
-  const character_copied = raw.character_copied === true;
+  // Its own call: see checkRetroIdentity for why this cannot be a field on the rubric above.
+  const identity = await checkRetroIdentity(admin, args);
+  const character_copied = identity.same_character;
 
   // Geometry and texture are the two axes a viewer actually reads as "PS2", so they carry the
   // weight. Era is the most subjective, so it carries the least.
@@ -419,6 +490,7 @@ export async function gradeRetroFrame(
 
   return {
     score, geometry, texture, lighting, era, violations, subject_present, character_copied,
+    shared_traits: identity.shared_traits, identity_checked: identity.checked,
     note: typeof raw.note === "string" ? raw.note.slice(0, 300) : "",
     // character_copied is a hard fail, not a score penalty. A frame that hands the customer
     // the anchor's person is wrong however well it is rendered.
