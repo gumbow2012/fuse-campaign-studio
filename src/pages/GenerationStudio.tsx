@@ -415,6 +415,24 @@ type GenerationQuality = {
  * these numbers the notice would put an amber warning on roughly half the good clips and stay
  * silent on bad ones, which is worse than showing nothing.
  *
+ * WHAT THE FRAME-PAIR IDEA ACTUALLY MEASURES — tested 2026-12-07, before anyone builds on it.
+ * Each clip's first and last frame were graded as two stills. On the 8 post-fix clips the rule
+ * `min texture < 42 OR texture delta <= -4` separated them 8/8, matching the frame-by-frame eye
+ * check, and the still grader's run-to-run score spread was 2.8 points against the video
+ * grader's 7.5. That rule was then FROZEN and run on held-out data (the 8 pre-fix clips, same
+ * scenes, known-worse batch). It flagged 4 of 8, against 2 of 8 post-fix. The prediction held.
+ *
+ * It held for the wrong reason, which is the part worth keeping. All four held-out flags came
+ * from the absolute-texture limb; the delta limb — the drift limb, the thing this was built to
+ * catch — fired ZERO times on held-out data. And eyeballing the unflagged clips found two more
+ * real failures it missed: a gas-station shot rendered as flat untextured low-poly and a
+ * basketball court rendered as Minecraft voxels, both scoring 45/45 with zero delta.
+ *
+ * So the honest reading: this detects ABSOLUTE texture fidelity with partial recall (4 of ~6
+ * real failures), not drift. It is a usable batch-vs-batch regression signal. It is NOT yet a
+ * per-clip verdict to show a customer, and raising the 42 threshold to catch the two misses
+ * would be fitting it to the same 16 clips it was measured on.
+ *
  * Grades are still COLLECTED on every Poly clip — that costs one Gemini call, harms nothing, and
  * is the data needed to make the judge work. Turn this on when a re-run shows the verdict stable
  * across runs and separating known-good from known-bad clips, not before.

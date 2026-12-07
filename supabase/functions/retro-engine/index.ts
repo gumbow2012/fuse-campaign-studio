@@ -111,9 +111,14 @@ Deno.serve(async (req) => {
      * Poly does) and the camera question is dropped rather than graded against a default. Omit
      * `still_url` and scene_preserved is judged against the scene instead of an opening frame.
      */
-    if (body.action === "grade_url") {
+    /*
+     * Named grade_clip_url, NOT grade_url, on purpose. A `grade_url` BODY FIELD already exists
+     * further down and routes to the STILL grader. Two different graders under one name in one
+     * handler is a footgun; the action keeps the longer name so the two can never be confused.
+     */
+    if (body.action === "grade_clip_url") {
       const clipUrl = typeof body.clip_url === "string" ? body.clip_url.trim() : "";
-      if (!clipUrl) throw new Error("grade_url needs a clip_url");
+      if (!clipUrl) throw new Error("grade_clip_url needs a clip_url");
       const scene = typeof body.scene === "string" && body.scene.trim()
         ? body.scene.trim()
         : buildRetroPrompt(userPrompt).scene;
@@ -185,6 +190,19 @@ Deno.serve(async (req) => {
         lora: true, url: image.url, grade, passed: grade.pass,
         aspect_ratio: loraAspect, cost_usd: image.estimatedCostUsd, scene: userPrompt,
       });
+    }
+
+    /*
+     * Everything past this point can GENERATE, which costs money. A request that named an action
+     * we do not have reached here and quietly paid for a still instead of erroring — a typo, or a
+     * caller still using a renamed action, bought art nobody asked for. Refuse instead.
+     */
+    const KNOWN_ACTIONS = [
+      "clip_submit", "clip_poll", "grade_clip_url", "clip_list",
+      "lora_train_submit", "lora_train_poll", "lora_generate",
+    ];
+    if (typeof body.action === "string" && body.action.trim() && !KNOWN_ACTIONS.includes(body.action)) {
+      throw new Error(`unknown action "${body.action}" — expected one of: ${KNOWN_ACTIONS.join(", ")}`);
     }
 
     // Grade-only: score existing media without generating any. This is how both rubrics get
