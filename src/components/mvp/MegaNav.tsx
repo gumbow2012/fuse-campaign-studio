@@ -159,7 +159,12 @@ const triggerClass =
 
 function PanelFeature({ feature }: { feature: Feature }) {
   return (
-    <div className="hidden w-[208px] shrink-0 xl:block">
+    {/*
+      Was xl:block, which meant it vanished under 1280 — the exact width Kade browses at, so
+      the "use images / examples" he asked for were invisible to him. The panel itself only
+      renders at lg+ and is min(880px, 92vw) wide, which fits two columns plus this at 1024.
+    */}
+    <div className="w-[208px] shrink-0">
       <div className="overflow-hidden rounded-xl border border-white/10 bg-black/40">
         <video
           src={feature.src}
