@@ -40,6 +40,7 @@ import HeroWorkflowAnimation from "@/components/mvp/HeroWorkflowAnimation";
 import MaddenAIHero from "@/components/maddenai/MaddenAIHero";
 import { Ps2Glyph } from "@/components/maddenai/ps2";
 import FeaturedCollabSection from "@/components/mvp/FeaturedCollabSection";
+import { VideoSpotlight, ImageSpotlight } from "@/components/mvp/StudioSpotlights";
 
 import { track } from "@/lib/analytics/track";
 
@@ -986,6 +987,14 @@ export default function HomePage() {
 
       {/* 1.35 · EXCLUSIVE CREATOR COLLABS — hidden when no active drop. */}
       <FeaturedCollabSection />
+
+      {/*
+        1.4 · WHAT THE STUDIOS ARE. The browsing lives here, on a page with no account gate,
+        so the studios can go back to being tools. RetroPolySection slots between these two
+        once the verification sweep has produced real frames for its grid.
+      */}
+      <VideoSpotlight />
+      <ImageSpotlight />
 
 
 
