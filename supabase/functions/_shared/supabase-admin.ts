@@ -15,6 +15,14 @@ export function createAdminClient() {
   );
 }
 
+/**
+ * The service-role client every shared module takes as its first argument. retro-engine.ts and
+ * retro-motion.ts have imported this name since they were written; it was never exported, so
+ * `deno check` failed on both. Type-only, so nothing at runtime changes and nothing needs a
+ * redeploy — it only restores typechecking as a usable verification step.
+ */
+export type AdminClient = ReturnType<typeof createAdminClient>;
+
 export function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,

@@ -271,9 +271,26 @@ const ANCHOR_LOCATION_IS_NOT_THE_SCENE =
   "Its location, room, props, character and any wording on it are not part of this scene and must not appear. " +
   "The place, time of day and weather of this clip are the ones in the opening frame, image 2, and nothing else.";
 
-const clipPrompt = (scene: string, motion: RetroMotion) =>
+/**
+ * `hasOpening` is not cosmetic. The media array is [anchor, opening, clip] when an opening frame
+ * exists and [anchor, clip] when it does not — so with no opening frame, "image 2" IS THE VIDEO.
+ * The old wording said "Image 2 is the exact frame the clip was generated FROM" unconditionally,
+ * which pointed scene_preserved at the clip itself: it compared the ending to the ending and
+ * answered true every time. The check did not fail, it silently stopped existing.
+ *
+ * That is the same dangling-pointer bug as the Poly text-to-video prompt (describing a reference
+ * image that was never sent), now on the grading side. Both have the same shape: a prompt written
+ * for the rich case, reused for the sparse one without re-reading what the model can actually see.
+ *
+ * Text-to-video has no opening frame by construction, so there scene_preserved is judged against
+ * the REQUESTED SCENE instead, which is the only ground truth that exists for it.
+ */
+/** Exported for tests only: the no-opening branch is a silent failure, so it needs a guard. */
+export const clipPrompt = (scene: string, motion: RetroMotion | null, hasOpening: boolean) =>
   [
-    "Image 1 is a reference still for the art style. Image 2 is the exact frame the clip was generated FROM — its opening frame. The video is the resulting clip.",
+    hasOpening
+      ? "Image 1 is a reference still for the art style. Image 2 is the exact frame the clip was generated FROM — its opening frame. The video is the resulting clip."
+      : "Image 1 is a reference still for the art style. The video is the clip being judged. There is no opening-frame image: do not refer to one, and judge the clip only against image 1 and the requested scene below.",
     "Watch the clip all the way to its end.",
     "final_moment_description: first, before judging anything, describe what is on screen in the LAST second of the clip — the location, whether it is indoors or outdoors, the time of day, and what the subject is doing and wearing. Describe the end of the clip, not the beginning. Answer this field first.",
     "Score the clip's WORST moment on each axis, 0 to 100, where 100 means that moment is indistinguishable from image 1 on that axis and 50 means a clearly different renderer. Score the worst moment, not the average.",
@@ -281,7 +298,9 @@ const clipPrompt = (scene: string, motion: RetroMotion) =>
     "worst_texture: resolution and stepping of the surface textures.",
     "worst_lighting: flat baked lighting with simple hard shadows.",
     "Low polygon counts, flat facets, coarse stepped texture pixels and simple flat shading are CORRECT here and must score high — both the still and the clip are meant to look like a PlayStation 2 game from 2002 to 2004.",
-    "scene_preserved: compare what you just described in final_moment_description against image 2, the opening frame. True only if the clip ends in the same place, the same subject, the same clothing and the same time of day and weather. False if the clip moves to a different location, goes indoors or outdoors, swaps the background, changes the lighting conditions of the world, or replaces or re-dresses the subject. If the subject is an object rather than a person, this also covers the object itself: false if its colour, shape, logo, lettering, material or the number of items present is different at the end than in image 2, even when the setting is untouched. Camera movement around a scene is not a scene change; arriving somewhere else is.",
+    hasOpening
+      ? "scene_preserved: compare what you just described in final_moment_description against image 2, the opening frame. True only if the clip ends in the same place, the same subject, the same clothing and the same time of day and weather. False if the clip moves to a different location, goes indoors or outdoors, swaps the background, changes the lighting conditions of the world, or replaces or re-dresses the subject. If the subject is an object rather than a person, this also covers the object itself: false if its colour, shape, logo, lettering, material or the number of items present is different at the end than in image 2, even when the setting is untouched. Camera movement around a scene is not a scene change; arriving somewhere else is."
+      : "scene_preserved: compare what you just described in final_moment_description against the requested scene quoted below, and against how the clip itself opens. True only if the clip still shows that scene at the end — the same place, the same subject, the same time of day and weather it established. False if it arrives somewhere else, swaps the background, goes indoors or outdoors, or replaces or re-dresses the subject partway through. If the subject is an object, false if its colour, shape, lettering or the number of items present changes during the clip. Camera movement around a scene is not a scene change; arriving somewhere else is.",
     "scene_change_description: if scene_preserved is false, say in one sentence where it started and where it ended up.",
     "drifts: true if the rendering changes character over the clip IN EITHER DIRECTION. Richer: smoother, better lit, more detailed, more photographic. Poorer: surface textures dropping away to untextured flat-shaded polygons, detail disappearing, the picture becoming simpler or more abstract than the opening frame. Either is drift. A clip that holds its look evenly from start to finish is false, however stylised it is.",
     "drift_starts_at_fraction: if drifts is true, roughly how far into the clip the change becomes visible, from 0 at the start to 1 at the end.",
@@ -292,7 +311,13 @@ const clipPrompt = (scene: string, motion: RetroMotion) =>
     "voxel_or_blocky (the model is built out of cubes — coarse stepped texture pixels on a smooth polygon surface are NOT this);",
     "pixel_art, cel_shaded, painterly.",
     "An empty violations list is the normal answer for a clip that holds the style.",
-    `motion_is_correct: true if the camera does what was asked: "${RETRO_MOTIONS[motion].text}"`,
+    // No motion means the caller never specified a camera move from our vocabulary — the Studio's
+    // Poly path, where the user writes their own move inside the prompt. Asking "did the camera do
+    // X" with no X is the same dangling pointer again, so the question is simply not asked and the
+    // field reports true. It is not part of `pass` either way.
+    motion
+      ? `motion_is_correct: true if the camera does what was asked: "${RETRO_MOTIONS[motion].text}"`
+      : "motion_is_correct: answer true. No specific camera move was requested, so there is nothing to check.",
     `The scene was meant to show: "${scene}".`,
   ].join(" ");
 
@@ -325,7 +350,7 @@ const clamp = (v: unknown) => {
  */
 export async function gradeRetroClip(
   admin: AdminClient,
-  args: { clipUrl: string; anchorUrl: string; openingUrl?: string; scene: string; motion: RetroMotion; passScore: number },
+  args: { clipUrl: string; anchorUrl: string; openingUrl?: string; scene: string; motion: RetroMotion | null; passScore: number },
 ): Promise<RetroClipGrade> {
   const blank: RetroClipGrade = {
     score: 0, worst_geometry: 0, worst_texture: 0, worst_lighting: 0,
@@ -345,7 +370,7 @@ export async function gradeRetroClip(
     const media = args.openingUrl
       ? [args.anchorUrl, args.openingUrl, args.clipUrl]
       : [args.anchorUrl, args.clipUrl];
-    raw = (await ask(admin, clipPrompt(args.scene, args.motion), CLIP_SCHEMA, media)) as Record<string, unknown>;
+    raw = (await ask(admin, clipPrompt(args.scene, args.motion, Boolean(args.openingUrl)), CLIP_SCHEMA, media)) as Record<string, unknown>;
   } catch (error) {
     return { ...blank, note: String((error as Error)?.message ?? error).slice(0, 200) };
   }

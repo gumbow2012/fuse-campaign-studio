@@ -234,3 +234,43 @@ test("the person clause is unconditional and names the reference", () => {
     );
   }
 });
+
+/**
+ * OCCURRENCE 10 of the dangling-pointer family, on the grading side this time.
+ *
+ * gradeRetroClip sends [anchor, opening, clip] when an opening frame exists and [anchor, clip]
+ * when it does not. The prompt said "Image 2 is the exact frame the clip was generated FROM"
+ * unconditionally — so with no opening frame it pointed at THE VIDEO, and scene_preserved
+ * compared the clip's ending to itself and answered true every time. The check did not fail
+ * loudly, it stopped existing quietly, which is why it needs a test and not a comment.
+ *
+ * Studio Poly clips are graded on exactly this branch, so this guards live behaviour.
+ */
+test("the clip grader never points at an opening frame it was not given", async () => {
+  const { clipPrompt } = await import("../../supabase/functions/_shared/retro-motion.ts");
+
+  const withOpening = clipPrompt("a skater on a ledge", "dolly_in", true);
+  const withoutOpening = clipPrompt("a skater on a ledge", null, false);
+
+  // The rich case may describe image 2. The sparse case must not mention one at all.
+  assert.match(withOpening, /image 2/i);
+  assert.doesNotMatch(
+    withoutOpening,
+    /image 2/i,
+    "with no opening frame, image 2 IS the video — naming it makes the judge compare the clip to itself",
+  );
+
+  // scene_preserved still has to be asked in both cases; it just gets different ground truth.
+  assert.match(withOpening, /scene_preserved/);
+  assert.match(withoutOpening, /scene_preserved/);
+  assert.match(withoutOpening, /requested scene/i);
+
+  // A camera move nobody asked for must not be graded. Studio users write their own move, so
+  // passing a default here would judge the clip against our vocabulary instead of their prompt.
+  assert.match(withOpening, /dolly|push|moves? (?:in|toward)/i);
+  assert.doesNotMatch(withoutOpening, /the camera does what was asked/);
+  assert.match(withoutOpening, /motion_is_correct/);
+
+  // The scene itself reaches the judge either way — it is the only ground truth text-to-video has.
+  assert.match(withoutOpening, /a skater on a ledge/);
+});

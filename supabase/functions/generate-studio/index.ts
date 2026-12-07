@@ -39,7 +39,7 @@ import {
 } from "../_shared/generation-failure.ts";
 import { buildRetroPrompt, isRetroAspect, RETRO_SIZES } from "../_shared/retro-engine.ts";
 import { getRetroEquipStyleGuide } from "../_shared/retro-equip-guide.ts";
-import { buildPolyPrompt } from "../_shared/retro-motion.ts";
+import { buildPolyPrompt, gradeRetroClip } from "../_shared/retro-motion.ts";
 
 /**
  * Generation Studio: standalone prompt-to-image / prompt-to-video generations.
@@ -227,6 +227,10 @@ function serializeGeneration(row: any, privileged = false) {
     requestId: row.provider_request_id ?? null,
     inputPayload: row.input_payload ?? null,
     favorited: row.favorited === true,
+    // Null for everything we do not grade, which is still almost everything. The UI must treat
+    // "no grade" and "failed the grade" as different states: a missing grade means we did not
+    // look, not that the clip is fine.
+    quality: row.quality ?? null,
     createdAt: row.created_at ?? null,
     completedAt: row.completed_at ?? null,
     ...(privileged
@@ -356,6 +360,121 @@ async function generatePreviewThumbnail(admin: AdminClient, row: any): Promise<b
   } catch (error) {
     console.error("generatePreviewThumbnail failed:", errorMessage(error));
     return false;
+  }
+}
+
+
+/**
+ * AUTO-REROLL IS OFF, DELIBERATELY. Read this before turning it on.
+ *
+ * A Poly clip costs $2.37. A reroll is a second clip, so somebody pays for it: either the
+ * customer is charged twice for one request (unacceptable — they asked for one clip) or we
+ * absorb it, and credits already recover only about half of provider cost, so every absorbed
+ * reroll deepens that. Which way that goes is a pricing decision and pricing is Kade's call,
+ * not something this file should settle by default. So the default is grade-only: we tell the
+ * customer what we found and let THEM spend the second $2.37 if they want it.
+ */
+const POLY_AUTO_REROLL = false;
+
+/** Below this the clip is called a miss. Matches the retro-engine clip gate. */
+const POLY_PASS_SCORE = 70;
+
+/**
+ * Grades a finished Poly clip and writes the verdict to `quality`.
+ *
+ * WHY THIS EXISTS. Measured 2026-12-06 on 8 first-pass clips: after the text-to-video drift fix,
+ * 6 of 8 held the PS2 look to the final frame and 2 did not — they smoothed into a modern render
+ * in the last second. The two failures are not a missing instruction: POLY_TEXT_ONLY_STYLE
+ * already says "Every surface carries a texture ... not untextured geometry" and already names
+ * flat-shaded and untextured-mannequin by name. The model ignored a rule that is there, so more
+ * prompt is the wrong lever. retro-engine grades its clips on exactly this and rerolls; the
+ * Studio's Poly path did neither, which is where the remaining quarter of the failures lived.
+ *
+ * WHY IT CANNOT FAIL THE ROW. The customer has already been charged and already has a file. A
+ * grader that is down, rate-limited or confused must change nothing — so every path here returns
+ * quietly and the row keeps its `complete` status and its output_url. Same discipline as
+ * generatePreviewThumbnail above.
+ *
+ * WHAT THE GRADER IS SHOWN. Image 1 is our style anchor, the same still the generator is shown.
+ * It is fine to show it to the JUDGE even on the text-to-video path where it is deliberately
+ * withheld from the GENERATOR: withholding it there stops our dressing room appearing in the
+ * customer's clip, which is a generation concern. The judge is only being asked "does this match
+ * that renderer", and needs the renderer in front of it to answer.
+ *
+ * No opening frame is passed, because Poly in the Studio has none — the anchor is a style
+ * reference, not frame zero. gradeRetroClip's no-opening branch judges scene_preserved against
+ * the requested scene instead, which is the only ground truth a text-to-video clip has.
+ *
+ * No motion either: the customer writes their own camera move inside their prompt, so there is
+ * no move from our vocabulary to check against. Passing a default would grade the clip against a
+ * camera move nobody asked for.
+ */
+async function gradePolyClip(admin: AdminClient, row: any): Promise<void> {
+  try {
+    if (!row?.id) return;
+    if (row.status !== "complete") return;
+    if (row.quality) return; // already graded; never pay Gemini twice for one clip
+    if ((row.output_type ?? "") !== "video") return;
+    // input_payload.video_model is set for every Poly video, on both the multi-reference and the
+    // text-to-video path. provider_model is Seedance's endpoint and is shared with plain
+    // Seedance generations, so it cannot be the test.
+    if (row.input_payload?.video_model !== "poly-2.5") return;
+
+    const clipUrl = String(row.output_url ?? "").trim();
+    if (!clipUrl) return;
+
+    const anchorUrl = await getRetroEquipStyleGuide(admin);
+    if (!anchorUrl) return;
+
+    // row.prompt is the customer's own scene. row.input_payload.prompt is the fully built prompt
+    // with our style block prepended — grading against that would ask the judge to check our
+    // instructions against themselves.
+    const grade = await gradeRetroClip(admin, {
+      clipUrl,
+      anchorUrl,
+      scene: String(row.prompt ?? "").slice(0, 2000),
+      motion: null,
+      passScore: POLY_PASS_SCORE,
+    });
+
+    if (!grade.graded) return; // grader unreachable: leave quality NULL rather than record a lie
+
+    await admin
+      .from("studio_generations")
+      .update({
+        quality: {
+          graded_at: new Date().toISOString(),
+          grader: "poly-2.5/clip",
+          pass: grade.pass,
+          score: grade.score,
+          worst_geometry: grade.worst_geometry,
+          worst_texture: grade.worst_texture,
+          worst_lighting: grade.worst_lighting,
+          drifts: grade.drifts,
+          drift_description: grade.drift_description,
+          drift_starts_at_fraction: grade.drift_starts_at_fraction,
+          scene_preserved: grade.scene_preserved,
+          scene_change_description: grade.scene_change_description,
+          final_moment_description: grade.final_moment_description,
+          violations: grade.violations,
+          note: grade.note,
+          auto_reroll: POLY_AUTO_REROLL,
+        },
+      })
+      .eq("id", row.id);
+
+    console.log(JSON.stringify({
+      at: "gradePolyClip",
+      generationId: row.id,
+      pass: grade.pass,
+      score: grade.score,
+      drifts: grade.drifts,
+      scene_preserved: grade.scene_preserved,
+      violations: grade.violations.length,
+    }));
+  } catch (error) {
+    // Never surfaces. The clip is already delivered and already paid for.
+    console.error("gradePolyClip failed:", errorMessage(error));
   }
 }
 
@@ -695,9 +814,15 @@ async function startGeneration(
      * every other video model, and both have to happen before the endpoint is chosen:
      *
      *   1. the prompt is ours, not the user's raw text (buildPolyPrompt);
-     *   2. our style anchor is prepended as reference image 1, which means there is ALWAYS at
-     *        least one reference, so Poly never takes the text-to-video or single-image path.
-     *        The anchor spends 1 of the provider's 30 reference slots, leaving the user 29.
+     *   2. when the customer sends references, our style anchor is prepended as reference
+     *        image 1, spending 1 of the provider's 30 slots and leaving the user 29.
+     *
+     * The second point used to read "there is ALWAYS at least one reference, so Poly never takes
+     * the text-to-video path". That stopped being true the moment the anchor became conditional
+     * on `hasReferences` (see below): with no customer references there is no anchor either, and
+     * `textToVideo` on the next page is exactly `!polyStyleGuideUrl`. The anchor is withheld on
+     * that path on purpose — as the only image in view it got COPIED, putting our dressing room
+     * on screen — so text-to-video is a real, live Poly path, not an impossible one.
      */
     const isPoly = videoModel.key === "poly-2.5";
     let polyPrompt: string | null = null;
@@ -952,6 +1077,7 @@ async function syncGeneration(admin: AdminClient, row: any, privileged = false) 
     if (!completed.preview_url) {
       await generatePreviewThumbnail(admin, completed);
     }
+    await gradePolyClip(admin, completed);
 
     return serializeGeneration(updated ?? row, privileged);
 
@@ -1046,15 +1172,19 @@ Deno.serve(async (req) => {
         .eq("id", row.id);
 
       // GS-PERF6: best-effort gallery thumbnail; failures are swallowed.
+      const completedRow = {
+        ...row,
+        status: "complete",
+        output_url: output.url,
+        output_type: output.type,
+      };
       if (!row.preview_url) {
-        await generatePreviewThumbnail(admin, {
-          ...row,
-          status: "complete",
-          output_url: output.url,
-          output_type: output.type,
-          preview_url: null,
-        });
+        await generatePreviewThumbnail(admin, { ...completedRow, preview_url: null });
       }
+      // The webhook usually wins the race to a finished clip, so grading has to live here too —
+      // hooking only the poller would leave most Poly clips ungraded. Both call sites guard on
+      // `row.quality` already being set, so whichever arrives second is a no-op.
+      await gradePolyClip(admin, completedRow);
 
       return json({ ok: true });
 

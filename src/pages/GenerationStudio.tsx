@@ -367,6 +367,62 @@ const RESOLUTION_MULTIPLIER: Record<string, number> = {
   "4K": 3.5,
 };
 
+/** Mirror of the `quality` jsonb the backend writes. Every field optional on purpose: this is a model's answer, not a schema we control. */
+type GenerationQuality = {
+  pass?: boolean;
+  score?: number;
+  drifts?: boolean;
+  drift_description?: string;
+  scene_preserved?: boolean;
+  scene_change_description?: string;
+  violations?: string[];
+};
+
+/**
+ * Says what the grader found, and only when it found a problem.
+ *
+ * A pass gets NO badge. A green tick on a clip the customer can already see is noise, and worse,
+ * it invites them to trust a verdict from a model that is sometimes wrong — on a clip they are
+ * perfectly able to judge with their own eyes. The grade earns screen space only when it is
+ * telling the customer something they might otherwise miss: that the look slips late in the clip,
+ * or that the scene wandered. Those are easy to miss on one viewing and are exactly what we
+ * promise this model does not do.
+ *
+ * It names RECREATE rather than offering a one-click reroll, because a reroll is another $2.37
+ * and the customer should be the one who decides to spend it. Recreate loads the same prompt and
+ * references back into the composer, where the cost is shown before they press Run.
+ */
+function QualityNotice({ quality }: { quality: GenerationQuality }) {
+  if (quality.pass !== false) return null;
+  const reasons = [
+    quality.scene_preserved === false
+      ? (quality.scene_change_description || "the clip ends somewhere other than where it started")
+      : null,
+    quality.drifts === true
+      ? (quality.drift_description || "the rendering changes character before the clip ends")
+      : null,
+    quality.violations?.length ? `style break: ${quality.violations.join(", ")}` : null,
+  ].filter(Boolean) as string[];
+  if (!reasons.length) return null;
+
+  return (
+    <div className="space-y-1.5 rounded-xl border border-amber-400/30 bg-amber-400/[0.07] p-3">
+      <p className="font-display text-[12px] font-semibold uppercase tracking-[0.07em] text-amber-200">
+        We think this one slipped
+      </p>
+      <ul className="space-y-1 text-[12px] leading-relaxed text-amber-100/90">
+        {reasons.map((reason) => (
+          <li key={reason}>{reason}</li>
+        ))}
+      </ul>
+      <p className="pt-0.5 text-[11px] leading-relaxed text-amber-100/70">
+        An automated check, so it can be wrong — watch it and decide. Recreate below loads the
+        same prompt and references back into the composer if you want another take.
+      </p>
+    </div>
+  );
+}
+
 /**
  * GS-PERF1: gallery rows come from the lightweight list action — heavy fields
  * (prompt, inputPayload, error) are only present after a `detail` fetch or a
@@ -399,6 +455,12 @@ type Generation = {
   modelLabel?: string | null;
   inputPayload?: Record<string, unknown> | null;
   favorited?: boolean;
+  /**
+   * Automated grade of the finished output, written AFTER the row completes. Absent on almost
+   * everything: as of 2026-12-07 only Poly 2.5 clips are graded. Absent is not "passed" — it
+   * means nobody looked, so the UI must never render a missing grade as a clean bill of health.
+   */
+  quality?: GenerationQuality | null;
   createdAt: string | null;
   completedAt: string | null;
 };
@@ -1293,6 +1355,10 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
                         (row.estimated_cost_usd as number | null) ?? entry.estimatedCostUsd,
                       favorited:
                         typeof row.favorited === "boolean" ? row.favorited : entry.favorited,
+                      // The grade is written in a second update, after status is already
+                      // `complete`, so it arrives as its own realtime event. Without this line
+                      // the notice would only ever appear after a reload.
+                      quality: (row.quality as GenerationQuality | null) ?? entry.quality ?? null,
                       completedAt: (row.completed_at as string | null) ?? entry.completedAt,
                     }
                   : entry,
@@ -2951,6 +3017,8 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
                         ) : null}
                       </div>
                     </div>
+
+                    {lightbox.quality ? <QualityNotice quality={lightbox.quality} /> : null}
 
                     {isImage && lightbox.outputUrl ? (
                       <Button
