@@ -30,7 +30,7 @@ import {
 } from "../_shared/retro-engine.ts";
 import {
   buildRetroClipPrompt, DEFAULT_RETRO_MOTION, gradeRetroClip, isRetroMotion,
-  RETRO_CLIP_SECONDS, RETRO_MAX_CLIP_REROLLS, type RetroClipGrade,
+  RETRO_CLIP_SECONDS,
 } from "../_shared/retro-motion.ts";
 
 type Attempt = { url: string; requestId: string | null; grade: RetroGrade };
@@ -40,7 +40,6 @@ const BLANK_GRADE: RetroGrade = {
   score: 0, geometry: 0, texture: 0, lighting: 0, era: 0,
   violations: [], subject_present: true, note: "", pass: false, graded: false,
 };
-type ClipAttempt = { url: string; grade: RetroClipGrade; costUsd: number };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
@@ -267,38 +266,64 @@ Deno.serve(async (req) => {
       return json({ ...still, clip: null, clip_skipped: "opening frame did not pass the style gate" });
     }
 
+    /**
+     * THE CLIP IS QUEUED HERE, NOT RENDERED HERE. Do not "restore" the inline version.
+     *
+     * This block used to be a reroll loop calling `runRetroEngineClip`, which renders inline and
+     * waits. Two things were wrong with it, and they are worth writing down because the shape of
+     * the old code is tempting:
+     *
+     *   1. it never ran at all. `runRetroEngineClip` was exported from fal.ts but never imported
+     *      here, so the loop threw ReferenceError the moment anyone passed a `motion` to this
+     *      action — AFTER the still had been generated, graded, possibly rerolled and billed.
+     *      The caller paid for a frame and got a 400 saying "runRetroEngineClip is not defined".
+     *      It was like that from the Retro Engine's first commit (0148466e) and only surfaced
+     *      once `deno check` on this file was made to run clean;
+     *   2. even imported, it was the wrong design. fal.ts says so where the inline helper used
+     *      to live: an edge function is killed at 150 seconds and a five second Seedance clip
+     *      takes longer than that, and FOUR OF A SIX CLIP SWEEP died exactly there, after the
+     *      work had been submitted and billed. A reroll loop makes that strictly worse, because
+     *      it waits for up to RETRO_MAX_CLIP_REROLLS + 1 renders in one request.
+     *
+     * So the inline helper is gone from fal.ts and this path does what clip_submit does: queue
+     * the clip, hand back the request id, and let the caller poll `clip_poll` for the graded
+     * result. One request still gets you a graded still plus a clip in flight, which is the
+     * ergonomics the old loop was reaching for; it just no longer dies at the wall clock.
+     *
+     * Grading and rerolling move to the caller for the same reason they moved for clip_submit:
+     * `clip_poll` already grades, and a reroll is a second paid clip that the poller can decide
+     * on with the first clip's grade in hand.
+     */
     const motion = body.motion;
     const seconds = Math.max(3, Math.min(10, Number(body.seconds ?? RETRO_CLIP_SECONDS)));
     const resolution = body.resolution === "720p" || body.resolution === "1080p" ? body.resolution : "480p";
-    const maxClipRerolls = Math.max(0, Math.min(RETRO_MAX_CLIP_REROLLS, Number(body.max_clip_rerolls ?? RETRO_MAX_CLIP_REROLLS)));
-    const clipPrompt = buildRetroClipPrompt(scene, motion);
 
-    const clips: ClipAttempt[] = [];
-    for (let i = 0; i <= maxClipRerolls; i++) {
-      const { url, estimatedCostUsd } = await runRetroEngineClip({
-        prompt: clipPrompt, imageUrl: best.url, seconds, resolution,
-      });
-      const grade = await gradeRetroClip(admin, {
-        clipUrl: url, anchorUrl: styleGuideUrl, openingUrl: best.url, scene, motion,
-        passScore: RETRO_PASS_SCORE,
-      });
-      clips.push({ url, grade, costUsd: estimatedCostUsd });
-      if (grade.pass) break;
-    }
-    const bestClip = clips.reduce((a, b) => (b.grade.score > a.grade.score ? b : a));
+    const { requestId: clipRequestId, estimatedCostUsd } = await submitRetroEngineClip({
+      prompt: buildRetroClipPrompt(scene, motion),
+      imageUrl: best.url,
+      seconds,
+      resolution,
+    });
 
     return json({
       ...still,
       clip: {
-        url: bestClip.url,
-        passed: bestClip.grade.pass,
-        grade: bestClip.grade,
-        first_pass: clips[0].grade.pass,
+        // No url and no grade yet, deliberately: this clip has been queued, not rendered. The
+        // fields are present and null so a caller that reads `clip.url` gets null rather than
+        // undefined on a shape that changed under it.
+        url: null,
+        passed: null,
+        grade: null,
+        status: "queued",
+        clip_request_id: clipRequestId,
+        // Poll with these: clip_poll needs the request id, and still_url so the grader can
+        // compare the clip's ending against the frame it actually started from.
+        poll: { action: "clip_poll", clip_request_id: clipRequestId, still_url: best.url, motion, prompt: userPrompt },
         motion,
         seconds,
         resolution,
-        clips_billed: clips.length,
-        cost_usd: Number(clips.reduce((sum, c) => sum + c.costUsd, 0).toFixed(4)),
+        clips_billed: 1,
+        estimated_cost_usd: estimatedCostUsd,
       },
     });
   } catch (error) {

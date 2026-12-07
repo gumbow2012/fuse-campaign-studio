@@ -262,12 +262,20 @@ export async function runRetroEngineImage(args: {
 export const RETRO_CLIP_ENDPOINT = "bytedance/seedance-2.5/image-to-video";
 
 /**
- * Queue a clip and return immediately.
+ * Queue a clip and return immediately. THIS IS THE ONLY WAY TO MAKE A RETRO CLIP.
  *
- * runRetroEngineClip (below) waits for the render inline, which works for an image and does NOT
+ * There was an inline twin of this, `runRetroEngineClip`, which submitted and then waited for
+ * the render. It is deleted, and must not come back. Waiting works for an image and does NOT
  * work for video: a Supabase edge function is killed at 150 seconds and a five second Seedance
  * clip takes longer than that to come back. Four of a six clip sweep died exactly there, after
- * the work had been submitted and billed. Submit, hand back the request id, poll separately.
+ * the work had been submitted and billed.
+ *
+ * It was removed on 2026-12-07 rather than left alone because leaving it cost us twice. It was
+ * exported but never imported, so retro-engine's own clip path called a name that was not in
+ * scope and threw ReferenceError for every caller that asked for motion, after paying for the
+ * still. And an exported helper that bills money and then dies at the wall clock is a trap for
+ * the next person who finds it by autocomplete. Submit, hand back the request id, poll
+ * separately with clip_poll.
  */
 export async function submitRetroEngineClip(args: {
   prompt: string;
@@ -298,36 +306,6 @@ export function retroClipUrlFrom(data: unknown) {
   // deno-lint-ignore no-explicit-any
   const d = data as any;
   return (d?.video?.url ?? d?.videos?.[0]?.url ?? null) as string | null;
-}
-
-export async function runRetroEngineClip(args: {
-  prompt: string;
-  imageUrl: string;
-  seconds: number;
-  resolution: "480p" | "720p" | "1080p";
-}) {
-  const input = buildVideoModelInput("seedance-2.5", {
-    imageUrl: args.imageUrl,
-    prompt: args.prompt,
-    duration: args.seconds,
-    resolution: args.resolution,
-    generateAudio: false,
-  });
-  try {
-    const result = await fal.subscribe(VIDEO_MODELS["seedance-2.5"].endpointId, { input });
-    // deno-lint-ignore no-explicit-any
-    const data = (result as any)?.data ?? result;
-    const url = data?.video?.url ?? data?.videos?.[0]?.url ?? null;
-    if (!url) throw new Error("fal returned no video");
-    return {
-      url: url as string,
-      // deno-lint-ignore no-explicit-any
-      requestId: ((result as any)?.requestId ?? null) as string | null,
-      estimatedCostUsd: seedanceUsd({ resolution: args.resolution, outputSeconds: args.seconds }),
-    };
-  } catch (error) {
-    throw new Error(describeFalError(error, "Retro Engine clip failed"));
-  }
 }
 
 /**
