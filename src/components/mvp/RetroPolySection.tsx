@@ -25,7 +25,7 @@ const SHOTS: Shot[] = [
   { src: "/retro-showcase/laundromat.webp", prompt: "a laundromat at 2am" },
   { src: "/retro-showcase/desert-highway.webp", prompt: "a desert highway at dusk" },
   { src: "/retro-showcase/swap-meet.webp", prompt: "a swap meet at sunrise" },
-  { src: "/retro-showcase/cuban-chain.webp", prompt: "a gold cuban chain" },
+  { src: "/retro-showcase/cap-car-hood.webp", prompt: "a fitted cap on a car hood at sunset" },
   { src: "/retro-showcase/motel-pool.webp", prompt: "a motel pool" },
 ];
 
