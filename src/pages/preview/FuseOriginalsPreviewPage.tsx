@@ -29,9 +29,16 @@ const STILLS = [
   { file: "S6-rusted-pickup-field.png", prompt: "a rusted pickup truck parked in a field" },
 ];
 
+/**
+ * Swapped 2026-12-07. The first two clips here came from the batch measured BEFORE the
+ * text-to-video drift fix, when half of them quietly smoothed into a modern render by the last
+ * second. These two are from the batch measured after, and they hold the look to the final frame
+ * — which is the exact claim the copy below makes, so the page should not be making it with the
+ * old clips.
+ */
 const CLIPS = [
-  { file: "C1-lowrider-rain.mp4", prompt: "a lowrider rolling down a wet street in heavy rain" },
-  { file: "C2-bmx-wheelie-night.mp4", prompt: "a kid on a BMX pulling a wheelie down a sidewalk at night" },
+  { file: "C7-taco-vendor.mp4", prompt: "a street vendor flipping tacos on a griddle" },
+  { file: "C8-skateboarder.mp4", prompt: "a skateboarder kickflipping over a curb" },
 ];
 
 function Prompt({ children }: { children: string }) {
