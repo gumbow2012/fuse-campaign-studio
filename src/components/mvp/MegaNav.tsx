@@ -12,31 +12,42 @@ import { cn } from "@/lib/utils";
 /**
  * The mega nav. Hover a top-level word, a panel of real destinations drops.
  *
- * Shape is borrowed from Higgsfield (Kade's reference): a wide dark panel split into
- * Features and Models. Two deliberate departures, both his call — NO ICONS, and the labels
- * are set in our own display face (Orbitron) rather than a system sans.
+ * Shape is borrowed from Higgsfield (Kade's reference): a wide dark panel of links with a
+ * worked example beside them. Two deliberate departures, both his call — NO ICONS in the
+ * top row, and the labels are set in our own display face (Orbitron).
  *
  * EVERY entry below points at a route that exists in App.tsx and, for models, a model key
  * that exists in GenerationStudio's MODELS list. A mega nav's whole job is to tell someone
  * what the product contains; one invented link and it is lying about the product. When you
  * add a surface, add it here, and when you delete one, delete it here in the same change.
+ *
+ * BREAKPOINT, and the reason it is not xl. This was `hidden xl:flex`, so on any window under
+ * 1280 — which is Kade's — the whole thing was invisible and the old flat pill row showed
+ * instead. "nothing pops up when i scroll over" was not a hover bug; the mega nav simply was
+ * not on screen. It now starts at lg (1024) and the duplicate flat row in SiteShell is gone,
+ * so there is exactly one desktop nav and the hamburger owns everything below lg.
  */
 
-type Item = { label: string; to: string; note?: string; badge?: "NEW" };
-type Panel = { label: string; to?: string; columns: Array<{ heading: string; items: Item[] }> };
+type Item = { label: string; to: string; note?: string; badge?: "NEW" | "FREE" };
+type Feature = { src: string; label: string; caption: string };
+type Panel = { label: string; columns: Array<{ heading: string; items: Item[] }>; feature: Feature };
 
-/** Matches NEW_MODEL_KEYS in GenerationStudio — keep the two in step. */
 const NAV: Panel[] = [
   {
     label: "Image",
+    feature: {
+      src: "/template-previews/jeans.mp4",
+      label: "Outfit Swap",
+      caption: "One garment photo, worn on camera.",
+    },
     columns: [
       {
         heading: "Studios",
         items: [
           { label: "Image Studio", to: "/app/lab/studio", note: "Prompt, reference, generate" },
           { label: "Retro PS2", to: "/app/lab/retro", note: "Any prompt as a 2002 game", badge: "NEW" },
-          { label: "Outfit Swap", to: "/app/lab/outfit-swap", note: "Put your garment on a model" },
-          { label: "Jewelry Swap", to: "/app/lab/jewelry-swap", note: "Chains, grillz, rings" },
+          { label: "Outfit Swap", to: "/app/lab/outfit-swap", note: "Your garment on a model" },
+          { label: "Jewelry Studio", to: "/app/lab/jewelry-swap", note: "Chains, grillz, rings" },
           { label: "Batch Studio", to: "/app/lab/batch", note: "Many shots in one pass" },
         ],
       },
@@ -54,20 +65,25 @@ const NAV: Panel[] = [
   },
   {
     label: "Video",
+    feature: {
+      src: "/template-previews/paparazzi.mp4",
+      label: "Paparazzi",
+      caption: "A campaign template, start to finish.",
+    },
     columns: [
       {
         heading: "Studios",
         items: [
+          { label: "MADDEN AI", to: "/maddenai", note: "Your clothes on anyone, in any video", badge: "NEW" },
           { label: "Cinema Studio", to: "/app/lab/cinema", note: "Shot-by-shot films" },
           { label: "Campaign Director", to: "/app/lab/campaign-director", note: "A full campaign, directed" },
-          { label: "Madden Media Studio", to: "/app/lab/madden-media", note: "The agency workspace" },
-          { label: "Brand Drop", to: "/app/brand-drop", note: "Drop-day assets" },
+          { label: "Brand Drop", to: "/app/brand-drop", note: "Drop-day assets in one run" },
         ],
       },
       {
         heading: "Models",
         items: [
-          { label: "Poly 2.5", to: "/app/lab/studio", note: "Ours — PS2 video, up to 30s", badge: "NEW" },
+          { label: "Poly 2.5", to: "/app/lab/retro", note: "Ours — PS2 video, up to 30s", badge: "NEW" },
           { label: "Kling 3.0 Pro", to: "/app/lab/studio", note: "Top fidelity, native audio" },
           { label: "Kling 3.0 Standard", to: "/app/lab/studio", note: "Balanced, vertical" },
           { label: "Seedance 2.5", to: "/app/lab/studio", note: "Up to 30s clips", badge: "NEW" },
@@ -78,6 +94,11 @@ const NAV: Panel[] = [
   },
   {
     label: "Campaigns",
+    feature: {
+      src: "/template-previews/armored-truck.mp4",
+      label: "Armored Truck",
+      caption: "Prebuilt. Add your product, press run.",
+    },
     columns: [
       {
         heading: "Run one",
@@ -85,6 +106,7 @@ const NAV: Panel[] = [
           { label: "Explore campaigns", to: "/app/templates", note: "Prebuilt, ready to run" },
           { label: "New drops", to: "/#new-today", note: "Added this week" },
           { label: "Collections", to: "/app/collections", note: "Grouped by use" },
+          { label: "Madden Media Studio", to: "/app/lab/madden-media", note: "The agency workspace" },
         ],
       },
       {
@@ -99,6 +121,11 @@ const NAV: Panel[] = [
   },
   {
     label: "Creators",
+    feature: {
+      src: "/template-previews/ugc-mirror.mp4",
+      label: "Made by a creator",
+      caption: "Build a template, earn on every run.",
+    },
     columns: [
       {
         heading: "Programme",
@@ -120,23 +147,47 @@ const NAV: Panel[] = [
 ];
 
 const FLAT: Item[] = [
-  { label: "MADDEN AI", to: "/maddenai" },
+  { label: "Explore", to: "/app/templates" },
   { label: "Community", to: "/community" },
   { label: "Pricing", to: "/pricing" },
   { label: "Credits", to: "/credits" },
 ];
 
 const triggerClass =
-  // [&>svg]:hidden kills shadcn's chevron. Kade said no icons, and Higgsfield's own top row has none.
-  "[&>svg]:hidden whitespace-nowrap font-display text-[10.5px] font-semibold uppercase tracking-[0.13em] text-foreground/70 transition-colors hover:text-[hsl(var(--electric-cyan))] data-[state=open]:text-[hsl(var(--electric-cyan))]";
+  // [&>svg]:hidden kills shadcn's chevron. Kade said no icons, and Higgsfield's top row has none.
+  "[&>svg]:hidden whitespace-nowrap font-display text-[10.5px] font-semibold uppercase tracking-[0.11em] text-foreground/70 transition-colors hover:text-[hsl(var(--electric-cyan))] data-[state=open]:text-[hsl(var(--electric-cyan))]";
+
+function PanelFeature({ feature }: { feature: Feature }) {
+  return (
+    <div className="hidden w-[208px] shrink-0 xl:block">
+      <div className="overflow-hidden rounded-xl border border-white/10 bg-black/40">
+        <video
+          src={feature.src}
+          autoPlay
+          loop
+          muted
+          playsInline
+          // Decorative: the links beside it carry the meaning, and a looping clip with no
+          // controls is noise to a screen reader.
+          aria-hidden="true"
+          className="aspect-[3/4] w-full object-cover"
+        />
+      </div>
+      <p className="mt-2 font-display text-[9.5px] font-bold uppercase tracking-[0.18em] text-[hsl(var(--electric-cyan))]">
+        {feature.label}
+      </p>
+      <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">{feature.caption}</p>
+    </div>
+  );
+}
 
 export default function MegaNav({ className }: { className?: string }) {
   return (
-    <NavigationMenu className={cn("hidden xl:flex", className)}>
-      <NavigationMenuList className="gap-1">
+    <NavigationMenu className={cn("hidden lg:flex", className)}>
+      <NavigationMenuList className="gap-0.5">
         <NavigationMenuItem>
           <NavigationMenuLink asChild>
-            <NavLink to="/" end className={cn(triggerClass, "inline-flex h-10 items-center px-2.5")}>
+            <NavLink to="/" end className={cn(triggerClass, "inline-flex h-10 items-center px-2")}>
               Home
             </NavLink>
           </NavigationMenuLink>
@@ -144,11 +195,11 @@ export default function MegaNav({ className }: { className?: string }) {
 
         {NAV.map((panel) => (
           <NavigationMenuItem key={panel.label}>
-            <NavigationMenuTrigger className={cn(triggerClass, "h-10 bg-transparent px-2.5 hover:bg-white/[0.06]")}>
+            <NavigationMenuTrigger className={cn(triggerClass, "h-10 bg-transparent px-2 hover:bg-white/[0.06]")}>
               {panel.label}
             </NavigationMenuTrigger>
             <NavigationMenuContent>
-              <div className="flex gap-10 p-6" style={{ width: "min(680px, 86vw)" }}>
+              <div className="flex gap-8 p-6" style={{ width: "min(880px, 92vw)" }}>
                 {panel.columns.map((col) => (
                   <div key={col.heading} className="min-w-0 flex-1">
                     <p className="mb-3 font-display text-[9.5px] font-bold uppercase tracking-[0.22em] text-muted-foreground">
@@ -167,7 +218,7 @@ export default function MegaNav({ className }: { className?: string }) {
                                   {item.label}
                                 </span>
                                 {item.badge ? (
-                                  <span className="rounded border border-[hsl(var(--electric-cyan)/0.45)] px-1 py-px font-display text-[8.5px] font-bold tracking-[0.14em] text-[hsl(var(--electric-cyan))]">
+                                  <span className="shrink-0 rounded border border-[hsl(var(--electric-cyan)/0.45)] px-1 py-px font-display text-[8.5px] font-bold tracking-[0.14em] text-[hsl(var(--electric-cyan))]">
                                     {item.badge}
                                   </span>
                                 ) : null}
@@ -184,6 +235,7 @@ export default function MegaNav({ className }: { className?: string }) {
                     </ul>
                   </div>
                 ))}
+                <PanelFeature feature={panel.feature} />
               </div>
             </NavigationMenuContent>
           </NavigationMenuItem>
@@ -192,7 +244,7 @@ export default function MegaNav({ className }: { className?: string }) {
         {FLAT.map((item) => (
           <NavigationMenuItem key={item.to}>
             <NavigationMenuLink asChild>
-              <NavLink to={item.to} className={cn(triggerClass, "inline-flex h-10 items-center px-2.5")}>
+              <NavLink to={item.to} className={cn(triggerClass, "inline-flex h-10 items-center px-2")}>
                 {item.label}
               </NavLink>
             </NavigationMenuLink>

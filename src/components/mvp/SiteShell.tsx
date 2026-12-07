@@ -20,6 +20,7 @@ import { AccountPopover } from "@/components/AccountMenu";
 import FeatureNewBadge from "@/components/FeatureNewBadge";
 import SiteFooter from "@/components/mvp/SiteFooter";
 import PromoOfferBar from "@/components/mvp/PromoOfferBar";
+import PolyPromoBar from "@/components/mvp/PolyPromoBar";
 import MegaNav from "@/components/mvp/MegaNav";
 import type { FeatureKey } from "@/lib/featureRegistry";
 import { croEnabled } from "@/config/featureFlags";
@@ -204,6 +205,16 @@ export default function SiteShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen text-foreground">
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top_left,rgba(34,211,238,0.18),transparent_28%),radial-gradient(circle_at_80%_20%,rgba(255,255,255,0.08),transparent_18%)]" />
+      {/*
+        TWO bars, deliberately, and Kade's call. PolyPromoBar announces a product (Poly 2.5,
+        ours); PromoOfferBar is the verified 20%-off-first-month offer that has been part of
+        the live CRO default since 2026-09-13. Replacing a converting offer with an
+        announcement is a CRO decision, so neither one silently evicts the other — say the
+        word and the offer bar goes. Both are dismissible.
+      */}
+      <div className="relative z-40">
+        <PolyPromoBar />
+      </div>
       {showPromoBar ? (
         <div className="relative z-40">
           <PromoOfferBar />
@@ -224,30 +235,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
           </Link>
 
           {/* ── Mobile / tablet cluster: credits + account + menu ── */}
-          <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
-            {/* Tablet: key sections inline, everything else in the More menu */}
-            <nav className="hidden items-center gap-1.5 md:flex" aria-label="Primary">
-              <NavLink to="/app/templates" className={textNavLinkClass}>
-                Explore
-              </NavLink>
-              <NavLink to="/maddenai" className={textNavLinkClass}>
-                MADDEN AI
-              </NavLink>
-              {user ? (
-                <NavLink to="/creators" className={textNavLinkClass}>
-                  Creators
-                </NavLink>
-              ) : null}
-              <NavLink to="/pricing" className={textNavLinkClass}>
-                Pricing
-              </NavLink>
-              <NavLink to="/credits" className={textNavLinkClass}>
-                Credits
-              </NavLink>
-              <NavLink to="/community" className={textNavLinkClass}>
-                Community
-              </NavLink>
-            </nav>
+          <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
             {user ? (
               /* ONE cohesive cluster: credits · notifications · account */
               <div className="flex min-w-0 shrink items-center gap-1 sm:gap-1.5">
@@ -397,7 +385,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
           </div>
 
           {/* ── Desktop nav ── */}
-          <div className="hidden flex-col gap-2 xl:flex xl:items-end">
+          <div className="hidden flex-col gap-2 lg:flex lg:items-end">
             <div className="flex min-w-0 items-center justify-end gap-3">
               {/*
                 The old row was six identical grey pills — Explore, MADDEN AI, Creators,

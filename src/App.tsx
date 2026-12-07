@@ -358,7 +358,7 @@ const App = () => (
             <Route path="/maddenai/create" element={<CustomerRoute><GenerationStudio /></CustomerRoute>} />
             <Route path="/maddenai/outfit-swap" element={<Navigate to="/maddenai/pro" replace />} />
             <Route path="/app/lab/batch" element={<CustomerRoute><BatchStudio /></CustomerRoute>} />
-            <Route path="/app/brand-drop" element={<BuilderRoute><BrandDropStudio /></BuilderRoute>} />
+            <Route path="/app/brand-drop" element={<CustomerRoute><BrandDropStudio /></CustomerRoute>} />
             <Route
               path="/app/lab/studio"
               element={
@@ -367,6 +367,14 @@ const App = () => (
                 </CustomerRoute>
               }
             />
+            {/*
+              Jewelry Studio, Outfit Swap, Campaign Director and Brand Drop were BuilderRoute
+              — admins, devs and invited creators only, so a paying customer who found them
+              was redirected to /app/templates and the mega nav would have linked them at a
+              wall. They are finished consumer tools that charge credits like any other, so
+              they are CustomerRoute now: signed in and billed, same as the Image Studio.
+              Cinema Studio and Madden Media Studio stay builder-gated on purpose.
+            */}
             <Route
               path="/app/lab/retro"
               element={
@@ -402,26 +410,26 @@ const App = () => (
             <Route
               path="/app/lab/campaign-director"
               element={
-                <BuilderRoute>
+                <CustomerRoute>
                   <CampaignDirector />
-                </BuilderRoute>
+                </CustomerRoute>
               }
             />
             <Route
 
               path="/app/lab/outfit-swap"
               element={
-                <BuilderRoute>
+                <CustomerRoute>
                   <OutfitSwap />
-                </BuilderRoute>
+                </CustomerRoute>
               }
             />
             <Route
               path="/app/lab/jewelry-swap"
               element={
-                <BuilderRoute>
+                <CustomerRoute>
                   <JewelrySwap />
-                </BuilderRoute>
+                </CustomerRoute>
               }
             />
             <Route
