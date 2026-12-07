@@ -1013,10 +1013,17 @@ export default function TemplateStudioPage() {
     : null;
 
   const templateDetailQuery = useQuery<TemplateDetail | null>({
-    // P1: the detail is public via lab-template-detail, so logged-out visitors
-    // can open and configure the builder. Anonymous visitors need a live
-    // version id (the legacy token path is authenticated-only).
-    enabled: !!selectedTemplate && (!!user || !!selectedTemplate.versionId),
+    /*
+     * lab-template-detail is NOT public: it calls requireUser, and with no session
+     * supabase-js sends the anon publishable key as the bearer, which auth.getUser()
+     * rejects. Measured 2026-12-07 on live: every anon load of this page spent several
+     * requests collecting `400 invalid JWT ... token is malformed`, then fell through
+     * to the selectedTemplate.input_schema branch in inputFields anyway. Same fields,
+     * minus the failed calls. The public campaign page (/templates/:slug) is unaffected;
+     * it reads template-detail-page instead. Re-enable for anon only if the function
+     * itself is made public.
+     */
+    enabled: !!selectedTemplate && !!user,
     queryKey: ["mvp-template-detail", selectedTemplateDetailCacheId],
     placeholderData: selectedTemplateDetailCacheId
       ? loadCachedTemplateDetail(selectedTemplateDetailCacheId)
