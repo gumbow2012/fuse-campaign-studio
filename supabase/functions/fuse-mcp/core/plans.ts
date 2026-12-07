@@ -74,7 +74,7 @@ export function normalizeSteps(raw: unknown): PlanStep[] {
   return steps;
 }
 
-const stepCredits = (s: PlanStep, privileged: boolean) => (privileged ? 0 : s.count * estimateGenerationCredits(s.kind, s.duration, s.model));
+const stepCredits = (s: PlanStep, privileged: boolean) => (privileged ? 0 : s.count * estimateGenerationCredits(s.kind, s.duration, s.model, s.resolution));
 
 async function issueCode(admin: Admin, auth: AuthContext, binding: string, estimated: number) {
   const plan: RunPlan = {
