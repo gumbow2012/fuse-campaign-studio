@@ -59,10 +59,17 @@ export function surchargeCredits(args: {
 type Props = {
   templateId: string | null;
   outputCount: number;
+  /**
+   * True when the template produces images and no clips. The base price the creator's royalty
+   * is quoted against follows a cheaper ladder in that case, so without this the panel shows a
+   * base the customer never pays (735 against an actual 330) and every royalty figure derived
+   * from it is wrong.
+   */
+  imageOnly?: boolean;
   invoke: (body: Record<string, unknown>) => Promise<Record<string, unknown>>;
 };
 
-export default function CreatorRoyaltyPanel({ templateId, outputCount, invoke }: Props) {
+export default function CreatorRoyaltyPanel({ templateId, outputCount, imageOnly, invoke }: Props) {
   const [config, setConfig] = useState<PlatformEconomicsConfig | null>(null);
   const [shareBps, setShareBps] = useState<number | null>(null);
   const [monetized, setMonetized] = useState(false);
@@ -102,7 +109,10 @@ export default function CreatorRoyaltyPanel({ templateId, outputCount, invoke }:
   const recommended = config?.recommendedRoyaltyCents ?? 0;
   const sharePercent = shareBps ? bpsToPercent(shareBps) : null;
 
-  const baseCredits = useMemo(() => getTemplateCreditCostByOutputCount(outputCount), [outputCount]);
+  const baseCredits = useMemo(
+    () => getTemplateCreditCostByOutputCount(outputCount, { imageOnly }),
+    [outputCount, imageOnly],
+  );
   const surcharge = useMemo(() => {
     if (!monetized || !config || !shareBps) return 0;
     return surchargeCredits({

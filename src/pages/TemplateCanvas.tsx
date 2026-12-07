@@ -3970,6 +3970,10 @@ const TemplateCanvas = () => {
                     Number(selectedTemplate.counts?.imageOutputs ?? 0) +
                     Number(selectedTemplate.counts?.videoOutputs ?? 0)
                   }
+                  imageOnly={
+                    Number(selectedTemplate.counts?.videoOutputs ?? 0) === 0 &&
+                    Number(selectedTemplate.counts?.imageOutputs ?? 0) > 0
+                  }
                   invoke={invokeWorkbench}
                 />
               </div>

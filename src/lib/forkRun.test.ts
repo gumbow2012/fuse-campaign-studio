@@ -164,7 +164,24 @@ describe("TR10 cost recomputed from compiled fork nodes", () => {
     const singleOutput = countTemplateDeliverables([
       { node_type: "image_gen", prompt_config: {} },
     ]);
-    expect(getTemplateCreditCost("Ice 2.0", singleOutput)).toBe(210);
+    // 95, not 210: one image and no clips takes the image-only ladder added 2026-12-07. The
+    // mixed one-image-one-clip case above still pays the campaign ladder's 315, which is what
+    // keeps this pair honest — it shows the split is read, not the total.
+    expect(getTemplateCreditCost("Ice 2.0", singleOutput)).toBe(95);
+  });
+
+  it("prices image-only below the campaign ladder and leaves mixed graphs alone", () => {
+    // Guards the direction of the change: removing a clip must never raise the price, and a
+    // template that still has a clip must be untouched by the image-only tier.
+    const fiveImages = { imageOutputs: 5, videoOutputs: 0 };
+    const fourImagesOneClip = { imageOutputs: 4, videoOutputs: 1 };
+    expect(getTemplateCreditCost("Retro Outfit Equip", fiveImages)).toBe(330);
+    expect(getTemplateCreditCost("Retro Outfit Equip", fourImagesOneClip)).toBe(735);
+    expect(getTemplateCreditCost("x", fiveImages)).toBeLessThan(
+      getTemplateCreditCost("x", fourImagesOneClip),
+    );
+    // Nothing at all is still free, not the cheapest tier.
+    expect(getTemplateCreditCost("x", { imageOutputs: 0, videoOutputs: 0 })).toBe(0);
   });
 });
 

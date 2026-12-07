@@ -184,7 +184,7 @@ Deno.serve(async (req) => {
 
     // `keep_anchor_room: true` restores the pre-fix prompt, so the A/B that justified dropping
     // the anchor's dressing room from free prompts can be re-run on a single deploy.
-    const { prompt, removed, scene } = buildRetroPrompt(userPrompt, {
+    const { prompt, removed, brands, scene } = buildRetroPrompt(userPrompt, {
       reserveHud: body.reserve_hud === true,
       keepAnchorRoom: body.keep_anchor_room === true,
     });
@@ -221,6 +221,11 @@ Deno.serve(async (req) => {
       aspect_ratio: aspect,
       scene,
       stripped_conflicts: removed,
+      // Reported because brand stripping is otherwise invisible: a prompt naming a brand comes
+      // back looking identical to one that never did, and the only way to tell was to grep the
+      // deployed bundle. If a customer ever says their own brand name vanished, this is the field
+      // that answers it.
+      stripped_brands: brands,
     };
 
     if (!isRetroMotion(body.motion)) return json(still);
