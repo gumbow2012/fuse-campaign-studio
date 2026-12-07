@@ -3,6 +3,7 @@ import { resolveExecutionUrl, resolveExecutionUrls, resolveRequiredVideoUrls } f
 import { assertVideoReferenceRoute, referenceMediaType } from "./video-reference.ts";
 import { applySourceEditFinishing, shouldFinishSourceEdit, type SourceEditFinishing } from "./source-edit-finishing.ts";
 import {
+  FAL_USD_PER_IMAGE,
   getFalPricing,
   getFalQueueResult,
   getFalQueueStatus,
@@ -16,10 +17,16 @@ import {
   VERTICAL_VIDEO_ASPECT_RATIO,
   normalizeVideoDuration,
   submitImageJob,
+  submitRetroEquipImageJob,
+  RETRO_EQUIP_IMAGE_ENDPOINT,
   submitVideoJob,
   submitKlingVideoEditJob,
   submitSeedanceReferenceVideoJob,
 } from "./fal.ts";
+import { RETRO_EQUIP_RECIPE, retroEquipPrompt, retroEquipShot, retroLetteringCorrection } from "./retro-equip-graph.ts";
+import { retryRetroLettering } from "./retro-equip-qa.ts";
+import { getRetroEquipStyleGuide } from "./retro-equip-guide.ts";
+import { finishRetroEquipPng, RetroEquipFrameError } from "./retro-equip-hud.ts";
 import { refundRegenCreditsIfNeeded } from "./regeneration-run.ts";
 import { readStoredRunEconomics } from "./creatorSurcharge.ts";
 import {
@@ -600,6 +607,19 @@ async function getStepCostEstimate(
   promptConfig?: Record<string, unknown> | null,
   fallback?: { fallbackUsdPerSecond?: number; seconds?: number },
 ) {
+  const perImage = FAL_USD_PER_IMAGE[endpointId];
+  if (perImage) {
+    const quantity = Number(promptConfig?.num_images ?? 1) || 1;
+    return {
+      endpointId,
+      unit: "image",
+      unitPriceUsd: perImage,
+      quantity,
+      estimatedCostUsd: Number((perImage * quantity).toFixed(6)),
+      currency: "USD",
+    };
+  }
+
   try {
     const pricing = await getFalPricing(endpointId);
     if (!pricing) {
@@ -662,6 +682,11 @@ export async function uploadRemoteAsset(admin: AdminClient, args: {
   let contentType = response.headers.get("content-type") ??
     (args.kind === "video" ? "video/mp4" : "image/png");
   let bytes = new Uint8Array(await response.arrayBuffer());
+  const retroShot = args.kind === "image" ? retroEquipShot(args.finish?.inputPayload?.retro_equip as Record<string, unknown> | undefined) : undefined;
+  if (retroShot) {
+    bytes = await finishRetroEquipPng(bytes, retroShot);
+    contentType = "image/png";
+  }
   if (args.kind === "video" && args.finish?.nodeId === BRAND_DROP_IDS.film) {
     const probe = probeBrandDropMp4(bytes);
     if (probe.width !== 1080 || probe.height !== 1920 || Math.abs(probe.duration_ms - 30000) > 250 || !probe.has_audio || Math.abs(probe.audio_duration_ms - probe.duration_ms) > 250) {
@@ -968,18 +993,37 @@ export async function completeAsyncStep(
     ? Math.max(0, new Date(completedAt).getTime() - new Date(step.started_at).getTime())
     : null;
 
-  const asset = await uploadRemoteAsset(admin, {
-    jobId: step.job_id,
-    stepId: step.id,
-    kind: args.kind,
-    sourceUrl: args.outputUrl,
-    metadata: {
-      nodeId: step.node_id,
-      nodeName: step.nodes?.name ?? "Output",
-      falRequestId: requestId,
-    },
-    finish: { inputPayload: step.input_payload ?? null, nodeId: step.node_id },
-  });
+  let asset: Awaited<ReturnType<typeof uploadRemoteAsset>>;
+  try {
+    asset = await uploadRemoteAsset(admin, {
+      jobId: step.job_id,
+      stepId: step.id,
+      kind: args.kind,
+      sourceUrl: args.outputUrl,
+      metadata: {
+        nodeId: step.node_id,
+        nodeName: step.nodes?.name ?? "Output",
+        falRequestId: requestId,
+      },
+      finish: { inputPayload: step.input_payload ?? null, nodeId: step.node_id },
+    });
+  } catch (error) {
+    if (!(error instanceof RetroEquipFrameError)) throw error;
+    await failAsyncStep(admin, step, error.message);
+    await finalizeJobIfTerminal(admin, step.job_id);
+    return false;
+  }
+
+  // Lettering gate: a retro product shot that misspells the product's own wording goes back for
+  // one resubmit instead of completing. Runs after the upload so the HUD-finished frame is what
+  // gets judged, and only for retro steps — every other template reaches the write untouched.
+  if (
+    args.kind === "image" &&
+    retroEquipShot(step.input_payload?.retro_equip as Record<string, unknown> | undefined) &&
+    await retryRetroLettering(admin, step, requestId, args.outputUrl)
+  ) {
+    return false;
+  }
 
   await admin
     .from("execution_steps")
@@ -1038,7 +1082,7 @@ export async function reconcileRunningSteps(admin: AdminClient, jobId: string) {
     if (!rawStep.provider_request_id) {
       const startedAt = rawStep.started_at ? new Date(rawStep.started_at).getTime() : null;
       const stalledMs = startedAt ? Date.now() - startedAt : 0;
-      if (startedAt && stalledMs >= interruptedAfterMs) {
+      if (startedAt && stalledMs >= (rawStep.provider_model === RETRO_EQUIP_IMAGE_ENDPOINT ? 120_000 : interruptedAfterMs)) {
         await resetInterruptedSubmissionStep(
           admin,
           rawStep,
@@ -1130,11 +1174,11 @@ export async function reconcileRunningSteps(admin: AdminClient, jobId: string) {
         // One recovery per poll bounds image memory and keeps status responses fast.
         break;
       }
-      await completeAsyncStep(admin, rawStep, rawStep.provider_request_id, {
+      const completed = await completeAsyncStep(admin, rawStep, rawStep.provider_request_id, {
         outputUrl,
         kind: videoUrl ? "video" : "image",
       });
-      shouldResume = true;
+      if (completed !== false) shouldResume = true;
       continue;
     }
 
@@ -1247,6 +1291,20 @@ function hatRetryState(step: { output_payload?: Record<string, unknown> | null }
 }
 const hatProviderRetryFor = (step: any) => Number(step?.output_payload?.hat_provider_retries ?? 0);
 
+/**
+ * Same hazard as hatRetryState: a resubmit REPLACES output_payload, so the lettering retry count
+ * and the exact wording the correction needs have to be carried across by hand. Lose them and the
+ * gate re-fires on the new render with a fresh counter — an unbounded loop of paid images.
+ */
+function retroRetryState(step: { output_payload?: Record<string, unknown> | null }) {
+  const p = (step.output_payload ?? {}) as Record<string, unknown>;
+  return {
+    ...(p.retro_lettering_retries != null ? { retro_lettering_retries: p.retro_lettering_retries } : {}),
+    ...(Array.isArray(p.retro_lettering_words) ? { retro_lettering_words: p.retro_lettering_words } : {}),
+    ...(p.retro_lettering_note != null ? { retro_lettering_note: p.retro_lettering_note } : {}),
+  };
+}
+
 /** Provider-refusal resubmits per Hat Brand Film still/clip before the shot fails. */
 export const HAT_PROVIDER_RETRIES = 2;
 
@@ -1341,6 +1399,13 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
     .select("id, job_id, node_id, status, provider_request_id, output_asset_id, output_payload, assets!execution_steps_output_asset_id_fkey(supabase_storage_url)")
     .eq("job_id", job.id);
   if (stepError || !steps) throw new Error(stepError?.message ?? "Failed to load steps");
+
+  const isRetroEquip = (nodes as NodeRow[]).some((node) => retroEquipShot(node.prompt_config));
+  let retroGuideUrl: string | undefined;
+  if (isRetroEquip && steps.some((step) => step.status === "failed")) {
+    await finalizeJobIfTerminal(admin, job.id);
+    return;
+  }
 
   const assetIds = [
     ...new Set([
@@ -1503,7 +1568,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
     );
 
     if (!readySteps.length) {
-      const hasAsyncRunning = mutableSteps.some((step) => step.status === "running" && step.provider_request_id);
+      const hasAsyncRunning = mutableSteps.some((step) => step.status === "running" && (step.provider_request_id || isRetroEquip));
       if (hasAsyncRunning) {
         // A later provider callback re-runs the graph and re-gates any waiting clip.
         await refreshJobProgress(admin, job.id);
@@ -1575,7 +1640,8 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           : value;
 
 
-      if (brandDrop) {
+      const retroShot = node.node_type === "image_gen" ? retroEquipShot(node.prompt_config) : undefined;
+      if (brandDrop || retroShot) {
         const {data: claimed, error: claimError} = await admin.from("execution_steps").update({status:"running",started_at:new Date().toISOString()})
           .eq("id",step.id).eq("status","pending").select("id").maybeSingle();
         if (claimError) throw new Error(claimError.message);
@@ -1591,7 +1657,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           provider: "fal",
           provider_model: node.node_type === "video_gen"
             ? getVideoModel(node.prompt_config?.video_model).endpointId
-            : IMAGE_MODEL,
+            : retroShot ? RETRO_EQUIP_IMAGE_ENDPOINT : IMAGE_MODEL,
           input_payload: Object.fromEntries(
             orderedParamEntries.map(([key, value]) => [key, value.url]),
           ),
@@ -1606,7 +1672,10 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           const hatStill = hatFilmPrompt(hatFilm, node as any);
           const hatCorrection = hatStill ? await hatFilmCorrection(admin, job.id, (node as any).prompt_config?.hat_film_shot) : null;
           const brandStill = brandDrop ? brandDropStillPrompt(brandDrop, Number(node.prompt_config?.brand_drop_shot)) : null;
-          const prompt = brandStill ?? (hatStill ? (hatCorrection ? `${hatStill} ${hatCorrection}` : hatStill) : null) ??
+          const retroWords = Array.isArray(step.output_payload?.retro_lettering_words)
+            ? (step.output_payload!.retro_lettering_words as unknown[]).filter((w): w is string => typeof w === "string")
+            : [];
+          const prompt = (retroShot ? `${retroEquipPrompt(retroShot)}${retroLetteringCorrection(retroWords)}` : null) ?? brandStill ?? (hatStill ? (hatCorrection ? `${hatStill} ${hatCorrection}` : hatStill) : null) ??
             lockPrompt(fillInputPlaceholders(resolveNodePrompt(node, promptEdgesByTarget.get(node.id) ?? [], nodeMap), jobInputs, nodeMap as any));
           const referenceAsset = getNodeReferenceAsset(node, assetMap);
           if (referenceAsset?.type === "video" || orderedParamEntries.some(([, value]) => value.type === "video")) {
@@ -1616,7 +1685,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
             .map(([, value]) => value.url)
             .filter(Boolean);
           if (brandStill && !orderedInputs[0]) throw new Error("Fixed storyboard reference is missing.");
-          const effectiveInputs = (brandStill && brandDrop ? [orderedInputs[0], ...brandDrop.imageUrls] : null) ?? hatFilmStillInputs(hatFilm, node as any, nodes as any, (id) => resolved.get(id)?.url) ??
+          const effectiveInputs = (retroShot ? orderedInputs : null) ?? (brandStill && brandDrop ? [orderedInputs[0], ...brandDrop.imageUrls] : null) ?? hatFilmStillInputs(hatFilm, node as any, nodes as any, (id) => resolved.get(id)?.url) ??
             (referenceAsset ? [referenceAsset.url, ...orderedInputs] : orderedInputs);
 
           if (!prompt) {
@@ -1636,7 +1705,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
             continue;
           }
 
-          const costEstimate = await getStepCostEstimate(IMAGE_MODEL, node.prompt_config);
+          const costEstimate = await getStepCostEstimate(retroShot ? RETRO_EQUIP_IMAGE_ENDPOINT : IMAGE_MODEL, node.prompt_config);
 
           if (!effectiveInputs.length) {
             throw new Error(
@@ -1651,6 +1720,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
                 ...(referenceAsset ? { reference_image: referenceAsset.url } : {}),
                 ...Object.fromEntries(orderedParamEntries.map(([key, value]) => [key, value.url])),
                 image_urls: effectiveInputs,
+                ...(retroShot ? { retro_equip: { recipe: RETRO_EQUIP_RECIPE, retro_equip_shot: retroShot.key } } : {}),
               },
             })
             .eq("id", step.id);
@@ -1659,18 +1729,25 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           // (fal) URLs pass through unchanged. Stored values are untouched.
           const providerImageUrls = (await resolveExecutionUrls(admin, effectiveInputs)) as string[];
 
-          const requestId = await submitImageJob({
+          const imageRequest = {
             prompt,
             imageUrls: providerImageUrls,
-
-            aspectRatio: String(node.prompt_config?.aspect_ratio ?? "9:16"),
-            // nano-banana-pro really accepts 1K/2K/4K — pass the chosen value
-            // through instead of silently rendering at the 1K default.
-            resolution: node.prompt_config?.resolution as string | undefined,
             webhookUrl: `${Deno.env.get("SUPABASE_URL")}/functions/v1/fal-webhook?jobId=${encodeURIComponent(job.id)}&stepId=${encodeURIComponent(step.id)}`,
-          });
+          };
+          const requestId = retroShot
+            ? await submitRetroEquipImageJob({
+              shot: retroShot,
+              styleGuideUrl: retroGuideUrl ??= await getRetroEquipStyleGuide(admin),
+              imageUrls: imageRequest.imageUrls,
+              webhookUrl: imageRequest.webhookUrl,
+            })
+            : await submitImageJob({
+              ...imageRequest,
+              aspectRatio: String(node.prompt_config?.aspect_ratio ?? "9:16"),
+              resolution: node.prompt_config?.resolution as string | undefined,
+            });
 
-          await admin
+          const recordSubmission = admin
             .from("execution_steps")
             .update({
               provider_request_id: requestId,
@@ -1679,6 +1756,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
                 status: "queued",
                 ...castAudit,
                 ...hatRetryState(step),
+                ...retroRetryState(step),
                 telemetry: {
                   estimatedCostUsd: costEstimate?.estimatedCostUsd ?? null,
                   billingUnit: costEstimate?.unit ?? null,
@@ -1689,6 +1767,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
               },
             })
             .eq("id", step.id);
+          await (retroShot ? recordSubmission.eq("status", "running") : recordSubmission);
 
           step.provider_request_id = requestId;
         } catch (error) {

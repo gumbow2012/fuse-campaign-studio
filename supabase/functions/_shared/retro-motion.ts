@@ -1,0 +1,281 @@
+/**
+ * Retro Engine — motion.
+ *
+ * A still only has to look PS2 once. A clip has to stay PS2 for every frame, and that is the
+ * hard part: an image-to-video model treats the opening frame as a starting point to "improve"
+ * from, so it re-lights the geometry, smooths the facets and adds photographic detail as the
+ * shot progresses. We have watched exactly this happen before — Kling put the silver back on an
+ * all-over print in motion after the still had it right (Spray Mafia, Campaign Director).
+ *
+ * Two defences, and the second is the one that matters:
+ *
+ *   1. HOLD — the prompt says in so many words that the look must not evolve, because the
+ *      default behaviour of these models is to evolve it;
+ *   2. a drift grade over the WHOLE clip, not the opening frame. The opening frame is our own
+ *      graded still, so grading it again proves nothing. The question is always what the last
+ *      second looks like.
+ *
+ * Camera moves are a fixed vocabulary rather than free text. A 2002 engine could not do a
+ * handheld whip-pan with rack focus, and a user who asks for one gets a frame that reads as
+ * modern footage of a game-looking set. Six moves cover what that hardware actually did.
+ */
+import { RETRO_WORLD_STYLE_ONLY } from "./retro-equip-graph.ts";
+import type { AdminClient } from "./supabase-admin.ts";
+
+/** Named camera moves a PlayStation 2 game could actually perform. */
+export const RETRO_MOTIONS = {
+  /**
+   * `fixed` ("locked off") WAS HERE AND WAS REMOVED on 2026-12-06. Do not re-add it without
+   * reading this.
+   *
+   * It failed on four clips across two subjects and three rewordings, and it failed on content,
+   * not on style — which for a product-shot business is the worse half:
+   *   · on a character still it teleported the subject into an invented indoor locker room every
+   *     single time, including with wording that spelled out "the subject stays exactly where
+   *     they are standing ... nothing around them changes";
+   *   · on an object still it held the location but mutated the product — a lowrider shot with
+   *     its hood up finished the clip with the hood shut.
+   *
+   * The cause looks structural rather than fixable by prompting: "locked camera, subject idles"
+   * on a standing full-body character reads to the model as a character-select or wardrobe
+   * screen, and that is what it renders. Three promptings is enough; a fourth attempt at the
+   * same lever is not debugging, it is hoping.
+   *
+   * It was also, until this commit, `DEFAULT_RETRO_MOTION` — so every caller that asked for a
+   * clip WITHOUT naming a move got the one move known not to work. Removing it from the
+   * vocabulary makes `isRetroMotion` reject a stale "fixed" with a clear error instead of
+   * silently generating a broken clip, which is the behaviour we want.
+   *
+   * A locked-off move is still worth having. The way back in is a different mechanism — a
+   * last-frame check against the opening frame with an automatic reroll, or an i2v model that
+   * takes a motion-strength parameter — not a seventh rewording.
+   */
+  orbit: {
+    label: "Slow orbit",
+    text: "The camera orbits slowly and smoothly around the subject at a constant height and distance, the way a game's inspect camera circles a character.",
+  },
+  dolly_in: {
+    label: "Push in",
+    text: "The camera pushes slowly straight in toward the subject at a constant height, with no change of lens.",
+  },
+  pan: {
+    label: "Pan across",
+    text: "The camera pans slowly and evenly across the scene from a fixed position, like an establishing shot before a level begins.",
+  },
+  follow: {
+    label: "Follow cam",
+    text: "The camera trails the subject from behind at a fixed height and distance as they walk forward, holding them centred, like a third-person follow camera.",
+  },
+  crane: {
+    label: "Crane up",
+    text: "The camera rises slowly and steadily, keeping the subject in frame, like a camera lifting at the end of a cutscene.",
+  },
+} as const;
+export type RetroMotion = keyof typeof RETRO_MOTIONS;
+export const isRetroMotion = (v: unknown): v is RetroMotion =>
+  typeof v === "string" && Object.hasOwn(RETRO_MOTIONS, v);
+/**
+ * Push-in, because the camera needs something to do. The removed `fixed` move taught us that
+ * a still camera invites the model to invent a scene change to fill the time; a slow dolly gives
+ * it a job. Push-in over orbit as the default because an orbit has to invent the back of the set,
+ * and on a product shot that is a second chance to get the product wrong.
+ */
+export const DEFAULT_RETRO_MOTION: RetroMotion = "dolly_in";
+
+/**
+ * The anti-drift clause. Every sentence here exists because a motion model does the opposite
+ * by default: it smooths, re-lights, adds grain and resolves detail over the length of a clip.
+ */
+const HOLD = [
+  "Hold the rendering exactly as it appears in the opening frame for the entire clip.",
+  "The polygon counts stay as low, the facets stay as flat, the texture pixels stay as coarse and the lighting stays as flat and baked as they are in that first frame.",
+  "Add no photographic detail at any point: no skin pores, no fabric fibres, no lens blur, no depth of field, no lens flare, no film grain, no motion blur.",
+  "Do not smooth, re-light, re-texture or sharpen the geometry as the shot progresses, and do not increase the apparent resolution.",
+  "Animate at a steady low frame rate with simple rigid joint rotations, the way a 2002 game engine would.",
+  "No cuts, no speed changes, no camera shake.",
+  // Added after the first sweep: two clips from a character still both abandoned the street
+  // corner they started on and invented the same interior locker room. A full-body figure on a
+  // locked camera apparently reads to the model as a wardrobe screen. Nothing in HOLD forbade
+  // moving house, because it was written to stop the look changing, not the place.
+  "The location, time of day, weather, subject and wardrobe shown in the opening frame are the entire scene.",
+  "Stay in that place for the whole clip: do not cut away, do not move indoors or outdoors, do not change the background, and do not replace or re-dress the subject.",
+  // The lowrider that finished with its hood shut. Scene-lock wording covered people and
+  // places but said nothing about the product, and on an object clip the product IS the
+  // subject. Guard it here, where it costs nothing, as well as in the grader, which only
+  // catches it after the clip is paid for.
+  "If the subject is an object rather than a person, it must not change either: hold its exact colour, shape, logo, lettering, material and position, keep every part of it in the same state it is in at the start — open stays open, closed stays closed — and do not add or remove any item from the shot.",
+].join(" ");
+
+export function buildRetroClipPrompt(scene: string, motion: RetroMotion) {
+  /**
+   * RETRO_WORLD_STYLE_ONLY, not RETRO_WORLD. The full style lock ends with "Keep the room of
+   * reference image 1: a dark blue-gray backstage dressing room ... grey low-poly lockers",
+   * which is correct for the Outfit Equip template and catastrophic here: it is an instruction
+   * to relocate the user's scene into a locker room, and that is exactly what every clip did.
+   * The still path survives it only because ANCHOR_IS_STYLE_ONLY contradicts it immediately
+   * afterwards. Verified by clip on 2026-12-06.
+   */
+  return `${RETRO_WORLD_STYLE_ONLY} ${ANCHOR_LOCATION_IS_NOT_THE_SCENE} ${RETRO_MOTIONS[motion].text} ${HOLD} The scene is: ${scene}.`;
+}
+
+/* ------------------------------------------------------------------- grading */
+
+/** Seconds of clip we will pay for per attempt. Short on purpose: drift shows up early. */
+export const RETRO_CLIP_SECONDS = 5;
+/** Rerolls per clip. A clip costs 20x an image, so this is a budget decision first. */
+export const RETRO_MAX_CLIP_REROLLS = 1;
+
+const CLIP_SCHEMA = {
+  type: "object",
+  properties: {
+    worst_geometry: { type: "integer" },
+    worst_texture: { type: "integer" },
+    worst_lighting: { type: "integer" },
+    drifts: { type: "boolean" },
+    final_moment_description: { type: "string" },
+    scene_preserved: { type: "boolean" },
+    scene_change_description: { type: "string" },
+    drift_description: { type: "string" },
+    drift_starts_at_fraction: { type: "number" },
+    violations: { type: "array", items: { type: "string" } },
+    motion_is_correct: { type: "boolean" },
+    note: { type: "string" },
+  },
+  required: ["final_moment_description", "worst_geometry", "worst_texture", "worst_lighting", "drifts", "scene_preserved", "violations", "motion_is_correct"],
+} as const;
+
+/**
+ * Scores the clip's WORST moment, not its average. An average rewards a clip that is perfect
+ * for four seconds and photoreal for one, which is precisely the failure we are hunting.
+ *
+ * `scene_preserved` carries the object case as well as the person case, rather than getting its
+ * own boolean. On an object clip (a hat on a ledge, a chain on a counter) the setting can be
+ * untouched while the product itself mutates — crown shape, logo, link count — and the original
+ * wording ("the same subject, the same clothing") read that as preserved. It is the same failure
+ * as re-dressing a model, so it belongs in the same field; `scene_change_description` already
+ * carries the sentence that says which it was. A separate flag only earns its keep once somebody
+ * is counting the two causes apart, and nobody is.
+ */
+/**
+ * Belt and braces alongside dropping the room sentence: say positively where the scene comes
+ * from, rather than only removing the instruction that said otherwise. The opening frame is
+ * our own graded still, so it is the authoritative description of the place.
+ */
+const ANCHOR_LOCATION_IS_NOT_THE_SCENE =
+  "The first reference image shows only how to render — its polygon density, texture resolution and lighting. " +
+  "Its location, room, props, character and any wording on it are not part of this scene and must not appear. " +
+  "The place, time of day and weather of this clip are the ones in the opening frame, image 2, and nothing else.";
+
+const clipPrompt = (scene: string, motion: RetroMotion) =>
+  [
+    "Image 1 is a reference still for the art style. Image 2 is the exact frame the clip was generated FROM — its opening frame. The video is the resulting clip.",
+    "Watch the clip all the way to its end.",
+    "final_moment_description: first, before judging anything, describe what is on screen in the LAST second of the clip — the location, whether it is indoors or outdoors, the time of day, and what the subject is doing and wearing. Describe the end of the clip, not the beginning. Answer this field first.",
+    "Score the clip's WORST moment on each axis, 0 to 100, where 100 means that moment is indistinguishable from image 1 on that axis and 50 means a clearly different renderer. Score the worst moment, not the average.",
+    "worst_geometry: polygon density, flatness of facets, angularity of silhouettes, human proportions.",
+    "worst_texture: resolution and stepping of the surface textures.",
+    "worst_lighting: flat baked lighting with simple hard shadows.",
+    "Low polygon counts, flat facets, coarse stepped texture pixels and simple flat shading are CORRECT here and must score high — both the still and the clip are meant to look like a PlayStation 2 game from 2002 to 2004.",
+    "scene_preserved: compare what you just described in final_moment_description against image 2, the opening frame. True only if the clip ends in the same place, the same subject, the same clothing and the same time of day and weather. False if the clip moves to a different location, goes indoors or outdoors, swaps the background, changes the lighting conditions of the world, or replaces or re-dresses the subject. If the subject is an object rather than a person, this also covers the object itself: false if its colour, shape, logo, lettering, material or the number of items present is different at the end than in image 2, even when the setting is untouched. Camera movement around a scene is not a scene change; arriving somewhere else is.",
+    "scene_change_description: if scene_preserved is false, say in one sentence where it started and where it ended up.",
+    "drifts: true if the rendering changes character over the clip IN EITHER DIRECTION. Richer: smoother, better lit, more detailed, more photographic. Poorer: surface textures dropping away to untextured flat-shaded polygons, detail disappearing, the picture becoming simpler or more abstract than the opening frame. Either is drift. A clip that holds its look evenly from start to finish is false, however stylised it is.",
+    "drift_starts_at_fraction: if drifts is true, roughly how far into the clip the change becomes visible, from 0 at the start to 1 at the end.",
+    "drift_description: if drifts is true, what changed, in one sentence.",
+    "violations: list only a genuine departure from image 1's renderer at any point in the clip —",
+    "photoreal (actual photographic detail: pores, fabric fibres, real camera blur);",
+    "cartoon_or_chibi (toy body proportions, baby face — a stylised angular face on an adult body is NOT this);",
+    "voxel_or_blocky (the model is built out of cubes — coarse stepped texture pixels on a smooth polygon surface are NOT this);",
+    "pixel_art, cel_shaded, painterly.",
+    "An empty violations list is the normal answer for a clip that holds the style.",
+    `motion_is_correct: true if the camera does what was asked: "${RETRO_MOTIONS[motion].text}"`,
+    `The scene was meant to show: "${scene}".`,
+  ].join(" ");
+
+export type RetroClipGrade = {
+  score: number;
+  worst_geometry: number;
+  worst_texture: number;
+  worst_lighting: number;
+  drifts: boolean;
+  final_moment_description: string;
+  scene_preserved: boolean;
+  scene_change_description: string;
+  drift_description: string;
+  drift_starts_at_fraction: number | null;
+  violations: string[];
+  motion_is_correct: boolean;
+  note: string;
+  pass: boolean;
+  graded: boolean;
+};
+
+const clamp = (v: unknown) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
+};
+
+/**
+ * Fails open (graded:false, pass:true) for the same reason the still grader does: an
+ * unreachable grader must not throw away a clip the user already paid for.
+ */
+export async function gradeRetroClip(
+  admin: AdminClient,
+  args: { clipUrl: string; anchorUrl: string; openingUrl?: string; scene: string; motion: RetroMotion; passScore: number },
+): Promise<RetroClipGrade> {
+  const blank: RetroClipGrade = {
+    score: 0, worst_geometry: 0, worst_texture: 0, worst_lighting: 0,
+    drifts: false, final_moment_description: "", scene_preserved: true, scene_change_description: "",
+    drift_description: "", drift_starts_at_fraction: null,
+    violations: [], motion_is_correct: true, note: "", pass: true, graded: false,
+  };
+
+  // Imported here, not at the top: it pulls Gemini from esm.sh, which would stop
+  // `node --test` from importing this module to check the pure prompt builders.
+  const { ask } = await import("./hat-film-qa-gemini.ts");
+  let raw: Record<string, unknown>;
+  try {
+    // The opening frame goes in as its own image. Asking the judge to recall frame 1 from inside
+    // the video did not work: it passed two clips that began on a street corner at dusk and ended
+    // in an invented indoor locker room, reporting scene_preserved true both times.
+    const media = args.openingUrl
+      ? [args.anchorUrl, args.openingUrl, args.clipUrl]
+      : [args.anchorUrl, args.clipUrl];
+    raw = (await ask(admin, clipPrompt(args.scene, args.motion), CLIP_SCHEMA, media)) as Record<string, unknown>;
+  } catch (error) {
+    return { ...blank, note: String((error as Error)?.message ?? error).slice(0, 200) };
+  }
+
+  const worst_geometry = clamp(raw.worst_geometry);
+  const worst_texture = clamp(raw.worst_texture);
+  const worst_lighting = clamp(raw.worst_lighting);
+  const violations = Array.isArray(raw.violations)
+    ? raw.violations.filter((v): v is string => typeof v === "string")
+    : [];
+  const drifts = raw.drifts === true;
+  const scene_preserved = raw.scene_preserved !== false;
+  // No `era` axis: a clip's period feel is carried by the still it started from, which was
+  // already graded on it. Re-weighted across the three axes that can actually degrade in motion.
+  const score = Math.round(worst_geometry * 0.4 + worst_texture * 0.4 + worst_lighting * 0.2);
+  const fraction = Number(raw.drift_starts_at_fraction);
+
+  return {
+    score, worst_geometry, worst_texture, worst_lighting, drifts, scene_preserved,
+    final_moment_description: typeof raw.final_moment_description === "string" ? raw.final_moment_description.slice(0, 400) : "",
+    scene_change_description: typeof raw.scene_change_description === "string" ? raw.scene_change_description.slice(0, 300) : "",
+    drift_description: typeof raw.drift_description === "string" ? raw.drift_description.slice(0, 300) : "",
+    drift_starts_at_fraction: Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : null,
+    violations,
+    motion_is_correct: raw.motion_is_correct !== false,
+    note: typeof raw.note === "string" ? raw.note.slice(0, 300) : "",
+    // Scene loss and drift each fail the clip on their own, whatever the worst-moment score.
+    // The first sweep scored a clip 60/PASS that began on a street corner at dusk and ended in
+    // an invented indoor locker room: every axis looked fine because every axis was measuring
+    // the wrong thing. A clip that starts right and ends somewhere else is a failure.
+    // motion_is_correct is reported but deliberately NOT part of pass. It is the flakiest field
+    // we have — the same clip graded twice returned both true and false for a pan — and every
+    // reroll it would trigger costs $1.51. Surface it to the person and let them decide, rather
+    // than spending real money on a noisy signal.
+    pass: score >= args.passScore && violations.length === 0 && !drifts && scene_preserved,
+    graded: true,
+  };
+}

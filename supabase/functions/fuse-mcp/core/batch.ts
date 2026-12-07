@@ -60,7 +60,7 @@ const itemsHash = (items: BatchItem[]) => sha256Hex(JSON.stringify(items.map((i)
 export async function prepareBatch(admin: Admin, auth: AuthContext, rawItems: unknown) {
   if (!auth.userId) throw new FuseError("AUTH_REQUIRED");
   const items = normalizeItems(rawItems);
-  const perItem = items.map((i) => (auth.isPrivileged ? 0 : estimateGenerationCredits(i.kind, i.duration, i.model)));
+  const perItem = items.map((i) => (auth.isPrivileged ? 0 : estimateGenerationCredits(i.kind, i.duration, i.model, i.resolution)));
   const total = perItem.reduce((a, b) => a + b, 0);
   const account = await getAccountCredits(admin, auth);
   const can_run = account.privileged_no_charge || account.credit_balance >= total;

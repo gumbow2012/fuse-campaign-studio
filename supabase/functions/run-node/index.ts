@@ -2,6 +2,9 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { resolveExecutionUrl, resolveExecutionUrls, resolveRequiredVideoUrls, signDeepDisplayUrls } from "../_shared/asset-access.ts";
 import { applySourceEditFinishing, fetchBounded, shouldFinishSourceEdit } from "../_shared/source-edit-finishing.ts";
 import { FINISH_MAX_INPUT_BYTES } from "../_shared/mp4-source-audio-finish.ts";
+import { finishRetroEquipPng } from "../_shared/retro-equip-hud.ts";
+import { RETRO_EQUIP_RECIPE, RETRO_EQUIP_SIZE, retroEquipPrompt, retroEquipShot } from "../_shared/retro-equip-graph.ts";
+import { getRetroEquipStyleGuide } from "../_shared/retro-equip-guide.ts";
 import { assertVideoReferenceRoute, referenceMediaType } from "../_shared/video-reference.ts";
 
 import {
@@ -23,6 +26,8 @@ import {
   IMAGE_MODEL,
   normalizeVideoDuration,
   submitImageJob,
+  submitRetroEquipImageJob,
+  RETRO_EQUIP_IMAGE_ENDPOINT,
   normalizeImageResolution,
   submitVideoJob,
   submitKlingVideoEditJob,
@@ -284,8 +289,9 @@ async function startRun(admin: AdminClient, args: {
     suppliedInputs,
   });
 
+  const retroShot = node.node_type === "image_gen" ? retroEquipShot(node.prompt_config) : undefined;
   const imageInputs = [
-    ...(resolved.ownReferenceUrl && resolved.ownReferenceType === "image" ? [resolved.ownReferenceUrl] : []),
+    ...(!retroShot && resolved.ownReferenceUrl && resolved.ownReferenceType === "image" ? [resolved.ownReferenceUrl] : []),
     ...resolved.params.filter((entry) => entry.type === "image" && !entry.param.includes("prompt")).map((entry) => entry.url),
   ].filter(Boolean);
   const videoInputs = [
@@ -335,37 +341,49 @@ async function startRun(admin: AdminClient, args: {
 
   try {
     if (node.node_type === "image_gen") {
-      const estimatedCostUsd = await estimateUsd({
-        endpointId: IMAGE_MODEL,
+      const endpointId = retroShot ? RETRO_EQUIP_IMAGE_ENDPOINT : IMAGE_MODEL;
+      const estimatedCostUsd = retroShot ? null : await estimateUsd({
+        endpointId,
         fallbackFlatUsd: IMAGE_FALLBACK_USD,
       });
 
-      const imageResolution = normalizeImageResolution(node.prompt_config?.resolution);
+      const imageResolution = retroShot ? null : normalizeImageResolution(node.prompt_config?.resolution);
       // Provider boundary: sign fuse-assets inputs (6h TTL); external unchanged.
       const providerImageUrls = (await resolveExecutionUrls(admin, imageInputs)) as string[];
-      const requestId = await submitImageJob({
+      const imageRequest = {
         prompt,
         imageUrls: providerImageUrls,
-
-        aspectRatio: String(node.prompt_config?.aspect_ratio ?? VERTICAL_VIDEO_ASPECT_RATIO),
-        resolution: imageResolution,
         webhookUrl: `${webhookUrl}${encodeURIComponent(inserted.id)}`,
+      };
+      const requestId = retroShot ? await submitRetroEquipImageJob({
+        shot: retroShot,
+        styleGuideUrl: await getRetroEquipStyleGuide(admin),
+        imageUrls: imageRequest.imageUrls,
+        webhookUrl: imageRequest.webhookUrl,
+      }) : await submitImageJob({
+        ...imageRequest,
+        aspectRatio: String(node.prompt_config?.aspect_ratio ?? VERTICAL_VIDEO_ASPECT_RATIO),
+        resolution: imageResolution ?? undefined,
       });
 
       const { data: updated } = await admin
         .from("node_runs")
         .update({
           status: "running",
-          provider_model: IMAGE_MODEL,
+          provider_model: endpointId,
           provider_request_id: requestId,
           estimated_cost_usd: estimatedCostUsd,
-          estimated_credits: creditsFromUsd(estimatedCostUsd),
+          estimated_credits: estimatedCostUsd === null ? null : creditsFromUsd(estimatedCostUsd),
           input_payload: {
-            prompt,
+            prompt: retroShot ? retroEquipPrompt(retroShot) : prompt,
             image_urls: imageInputs,
-            // requested === submitted (validated, never clamped).
-            requested_resolution: imageResolution,
-            submitted_resolution: imageResolution,
+            ...(retroShot ? {
+              retro_equip: { recipe: RETRO_EQUIP_RECIPE, retro_equip_shot: retroShot.key },
+              image_size: RETRO_EQUIP_SIZE,
+            } : {
+              requested_resolution: imageResolution,
+              submitted_resolution: imageResolution,
+            }),
           },
         })
         .eq("id", inserted.id)
@@ -526,6 +544,18 @@ async function startRun(admin: AdminClient, args: {
  */
 async function nodeRunCompletion(admin: AdminClient, run: any, output: { url: string; type: string }) {
   const base = { status: "complete", output_url: output.url, output_type: output.type, completed_at: new Date().toISOString() };
+  const retroShot = output.type === "image" ? retroEquipShot(run.input_payload?.retro_equip) : undefined;
+  if (retroShot) {
+    const generated = await fetchBounded(output.url, 12 * 1024 * 1024, "generated image");
+    const bytes = await finishRetroEquipPng(generated, retroShot);
+    const storagePath = `system/node-runs/${run.id}.png`;
+    const { error } = await admin.storage.from("fuse-assets").upload(storagePath, bytes, { upsert: true, contentType: "image/png" });
+    if (error) throw new Error(error.message);
+    return {
+      ...base,
+      output_url: `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/fuse-assets/${storagePath}`,
+    };
+  }
   if (output.type !== "video" || !shouldFinishSourceEdit(run.input_payload)) return base;
   const generated = await fetchBounded(output.url, FINISH_MAX_INPUT_BYTES, "generated video");
   const { bytes, finishing } = await applySourceEditFinishing(admin, {

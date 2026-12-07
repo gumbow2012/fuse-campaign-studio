@@ -560,7 +560,7 @@ export const TOOLS: ToolDef[] = [
     widget: widgetUri("generation"),
     async handler(args, ctx) {
       needScope(ctx, "fuse.runs.prepare");
-      return neutralize(ctx, await prepareGeneration(ctx.admin, ctx.auth, { kind: args.kind, prompt: String(args.prompt ?? ""), duration: args.duration, model: args.model }));
+      return neutralize(ctx, await prepareGeneration(ctx.admin, ctx.auth, { kind: args.kind, prompt: String(args.prompt ?? ""), duration: args.duration, model: args.model, resolution: args.resolution }));
     },
     summarize: (r) => r.confirmation_summary + (r.confirmation_code ? ` Confirmation code: ${r.confirmation_code}` : ""),
   },

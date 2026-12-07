@@ -8,23 +8,23 @@ import { issueConfirmationToken, sha256Hex, verifyConfirmationToken, type RunPla
 import { newConfirmationCode, resolveCode, saveCode } from "./confirm-codes.ts";
 import { getAccountCredits } from "./credits.ts";
 import { signingSecret } from "./runs.ts";
-import { imageFlatUsd, imageModelLabel, videoModelLabel, videoUsdPerSecond } from "./models.ts";
+import { imageFlatUsd, imageModelLabel, videoModelLabel, videoUsd } from "./models.ts";
 
 export type GenKind = "image" | "video";
 
-export function estimateGenerationCredits(kind: GenKind, duration?: number, model?: string): number {
+export function estimateGenerationCredits(kind: GenKind, duration?: number, model?: string, resolution?: string | null): number {
   if (kind === "image") return Math.max(1, Math.ceil(imageFlatUsd(model) / 0.098));
   const d = Number.isFinite(Number(duration)) && Number(duration) > 0 ? Number(duration) : 5;
-  return Math.max(1, Math.ceil((videoUsdPerSecond(model) * d) / 0.098));
+  return Math.max(1, Math.ceil(videoUsd(model, d, resolution) / 0.098));
 }
 
-export async function prepareGeneration(admin: Admin, auth: AuthContext, args: { kind: GenKind; prompt: string; duration?: number; model?: string }) {
+export async function prepareGeneration(admin: Admin, auth: AuthContext, args: { kind: GenKind; prompt: string; duration?: number; model?: string; resolution?: string | null }) {
   if (!auth.userId) throw new FuseError("AUTH_REQUIRED");
   if (args.kind !== "image" && args.kind !== "video") throw new FuseError("INVALID_INPUT", "kind must be image or video");
   const prompt = String(args.prompt ?? "").trim();
   if (!prompt) throw new FuseError("MISSING_INPUT", "prompt required", { userMessage: "Describe what you want to generate." });
   const account = await getAccountCredits(admin, auth);
-  const estimated = auth.isPrivileged ? 0 : estimateGenerationCredits(args.kind, args.duration, args.model);
+  const estimated = auth.isPrivileged ? 0 : estimateGenerationCredits(args.kind, args.duration, args.model, args.resolution);
   const model = args.model || undefined;
   const modelLabel = args.kind === "image" ? imageModelLabel(model) : videoModelLabel(model);
   const can_run = account.privileged_no_charge || account.credit_balance >= estimated;
