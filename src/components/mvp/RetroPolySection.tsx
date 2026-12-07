@@ -23,10 +23,10 @@ type Shot = { src: string; prompt: string };
 const SHOTS: Shot[] = [
   { src: "/retro-showcase/taqueria.webp", prompt: "a lowrider rolling past a taqueria" },
   { src: "/retro-showcase/laundromat.webp", prompt: "a laundromat at 2am" },
-  { src: "/retro-showcase/bodega.webp", prompt: "a bodega cat on the counter" },
-  { src: "/retro-showcase/busstop.webp", prompt: "waiting at a bus stop in the rain" },
-  { src: "/retro-showcase/rooftop.webp", prompt: "a rooftop party over the city" },
-  { src: "/retro-showcase/carwash.webp", prompt: "a car wash on a hot afternoon" },
+  { src: "/retro-showcase/desert-highway.webp", prompt: "a desert highway at dusk" },
+  { src: "/retro-showcase/swap-meet.webp", prompt: "a swap meet at sunrise" },
+  { src: "/retro-showcase/cuban-chain.webp", prompt: "a gold cuban chain" },
+  { src: "/retro-showcase/motel-pool.webp", prompt: "a motel pool" },
 ];
 
 export default function RetroPolySection() {

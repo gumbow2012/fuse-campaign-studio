@@ -41,6 +41,7 @@ import MaddenAIHero from "@/components/maddenai/MaddenAIHero";
 import { Ps2Glyph } from "@/components/maddenai/ps2";
 import FeaturedCollabSection from "@/components/mvp/FeaturedCollabSection";
 import { VideoSpotlight, ImageSpotlight } from "@/components/mvp/StudioSpotlights";
+import RetroPolySection from "@/components/mvp/RetroPolySection";
 
 import { track } from "@/lib/analytics/track";
 
@@ -994,6 +995,7 @@ export default function HomePage() {
         once the verification sweep has produced real frames for its grid.
       */}
       <VideoSpotlight />
+      <RetroPolySection />
       <ImageSpotlight />
 
 
