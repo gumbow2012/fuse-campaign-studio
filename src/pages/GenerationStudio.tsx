@@ -1115,7 +1115,10 @@ function ReferenceCard({
  * is the same generator pointed at Retro PS2. A separate page would have meant a second copy of
  * upload, polling, history, reroll and download, all of which already work here.
  */
-export default function GenerationStudio({ initialModel }: { initialModel?: StudioModelKey } = {}) {
+export default function GenerationStudio(
+  { initialModel, variant = "classic" }:
+  { initialModel?: StudioModelKey; variant?: "classic" | "v2" } = {},
+) {
   const isMadden = useLocation().pathname.startsWith("/maddenai");
   const Shell = isMadden ? MaddenAIShell : SiteShell;
   galleryPerfRender(); // GS-PERF9 dev-only render counter
@@ -2145,6 +2148,261 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
       </>
     );
   };
+
+  /*
+   * V2 SHELL — the Higgsfield-pattern layout, served at /preview/studio.
+   *
+   * Deliberately a BRANCH, not a fork. Every piece of state, every handler and the
+   * whole billing path above are shared with the classic shell; only the container
+   * moves. A copied file would drift from the live studio within a week, and this
+   * page spends real credits, so the two must never disagree about cost.
+   *
+   * The pattern: no page header, gallery full-bleed edge to edge, and every control
+   * collapsed into one floating composer docked at the bottom. Accent is FUSE's own
+   * cyan (--electric-blue / --electric-cyan) — the layout is borrowed, the palette
+   * is not.
+   *
+   * NOT ported: Higgsfield's "4/4" batch stepper. FUSE has no batch-count state and
+   * generates one at a time; inventing one would change what a click costs.
+   */
+  if (variant === "v2") {
+    const chipClass =
+      "flex shrink-0 items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1.5 font-display text-[12px] font-semibold tracking-[0.05em] text-foreground/85 transition-colors hover:border-[hsl(var(--electric-blue)/0.5)] hover:text-[hsl(var(--electric-cyan))]";
+
+    return (
+      <Shell>
+        <PageMeta
+          title={isMadden ? "Image & Video | MADDEN AI" : "Generation Studio | FUSE"}
+          description="Generate campaign images and video clips from a prompt and reference frames."
+          path="/preview/studio"
+        />
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            void addFiles(files);
+          }}
+        />
+
+        <div className="relative min-h-[calc(100vh-4rem)]">
+          {/* Floating filter controls, top right — Higgsfield's Filter / View slot. */}
+          <div className="pointer-events-none sticky top-2 z-30 flex justify-end gap-2 px-3">
+            <button
+              type="button"
+              onClick={() => setFavoritesOnly((prev) => !prev)}
+              aria-pressed={favoritesOnly}
+              className={cn(
+                "pointer-events-auto flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-display text-[12px] font-semibold uppercase tracking-[0.08em] backdrop-blur-xl transition-colors",
+                favoritesOnly
+                  ? "border-[hsl(var(--electric-blue)/0.55)] bg-[hsl(var(--electric-blue)/0.18)] text-[hsl(var(--electric-cyan))]"
+                  : "border-white/12 bg-black/60 text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Heart size={13} className={favoritesOnly ? "fill-current" : undefined} />
+              Favorites
+            </button>
+          </div>
+
+          {/* Full-bleed gallery. 3px gutters so tiles read as one sheet, as in the reference. */}
+          {visibleGenerations.length ? (
+            <div className="-mt-9 grid grid-cols-2 gap-[3px] pb-[260px] sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              {visibleGenerations.map((generation, index) => (
+                <MemoizedGenerationCard
+                  key={generation.id}
+                  generation={generation}
+                  priority={index < 12}
+                  onUseAsReference={useAsReference}
+                  onExpand={handleCardExpand}
+                  onDelete={handleCardDelete}
+                  onToggleFavorite={handleCardToggleFavorite}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="flex min-h-[50vh] items-center justify-center pb-[260px]">
+              <div className="text-center">
+                <Sparkles className="mx-auto mb-3 text-[hsl(var(--electric-cyan))]" size={24} />
+                <p className="text-sm text-muted-foreground">
+                  Your generations fill this space. Start with the composer below.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {hasMore && visibleGenerations.length ? (
+            <div className="-mt-[220px] mb-[180px] flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+                className="border-white/15 bg-black/70 backdrop-blur-xl"
+              >
+                {loadingMore ? "Loading…" : "Load more"}
+              </Button>
+            </div>
+          ) : null}
+
+          {/* THE COMPOSER — everything the left rail used to hold. */}
+          <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-4">
+            <div className="pointer-events-auto w-full max-w-[1100px] rounded-2xl border border-white/12 bg-[#0b0f16]/95 p-3 shadow-[0_-8px_60px_-12px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
+              <textarea
+                value={prompt}
+                onChange={(event) => setPrompt(event.target.value)}
+                rows={3}
+                placeholder={
+                  isVideo
+                    ? "Describe the shot, motion, lighting, atmosphere. Type @ to add a saved person, object or place."
+                    : "Describe the shot. Type @ to add a saved person, object or place."
+                }
+                className="w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
+              />
+
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Add reference"
+                  className={chipClass}
+                >
+                  {uploading ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                  {references.length ? `${references.length}/${refCap}` : "Reference"}
+                </button>
+
+                <Popover open={modelOpen} onOpenChange={setModelOpen}>
+                  <PopoverTrigger asChild>
+                    <button type="button" className={chipClass}>
+                      {isVideo ? <Video size={14} /> : <ImageIcon size={14} />}
+                      <span className="max-w-[150px] truncate">{model.label}</span>
+                      <ChevronDown size={13} className="opacity-60" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    side="top"
+                    className="w-80 border-white/12 bg-background/95 p-2 backdrop-blur-xl"
+                  >
+                    <div className="max-h-80 space-y-3 overflow-y-auto">
+                      {MODEL_GROUPS.map((group) => (
+                        <div key={group.title} className="space-y-1">
+                          <p className="px-2 pb-0.5 font-display text-[12px] font-semibold tracking-[0.06em] text-muted-foreground">
+                            {group.title}
+                          </p>
+                          {group.models.map((entry) => (
+                            <button
+                              key={entry.key}
+                              type="button"
+                              onClick={() => {
+                                setModelKey(entry.key);
+                                setModelOpen(false);
+                              }}
+                              className={cn(
+                                "flex w-full items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                                entry.key === modelKey
+                                  ? "border-[hsl(var(--electric-blue)/0.45)] bg-[hsl(var(--electric-blue)/0.1)]"
+                                  : "border-transparent hover:border-white/15 hover:bg-white/[0.04]",
+                              )}
+                            >
+                              <span className="mt-0.5 rounded-lg border border-white/12 bg-black/40 p-1.5 text-[hsl(var(--electric-cyan))]">
+                                {entry.kind === "image" ? <ImageIcon size={15} /> : <Video size={15} />}
+                              </span>
+                              <span className="min-w-0">
+                                <span className="block font-display text-[15px] font-semibold tracking-[0.02em] text-foreground">
+                                  {entry.label}
+                                </span>
+                                <span className="block text-[13px] text-muted-foreground">{entry.blurb}</span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+
+                {model.supportsAspectRatio || isVideo ? (
+                  <Popover open={aspectOpen} onOpenChange={setAspectOpen}>
+                    <PopoverTrigger asChild>
+                      <button type="button" className={chipClass}>
+                        {aspectRatio === "auto" ? "Auto" : aspectRatio}
+                        <ChevronDown size={13} className="opacity-60" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="start"
+                      side="top"
+                      className="w-48 border-white/12 bg-background/95 p-1.5 backdrop-blur-xl"
+                    >
+                      {ASPECT_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => {
+                            setAspectRatio(option.value);
+                            setAspectOpen(false);
+                          }}
+                          className={cn(
+                            "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-display text-[13px] font-semibold tracking-[0.04em] transition-colors",
+                            option.value === aspectRatio
+                              ? "bg-[hsl(var(--electric-blue)/0.15)] text-[hsl(var(--electric-cyan))]"
+                              : "text-foreground/85 hover:bg-white/[0.06]",
+                          )}
+                        >
+                          {option.value === "auto" ? "AUTO" : option.value}
+                          <span className="text-[11px] font-normal text-muted-foreground">{option.note}</span>
+                        </button>
+                      ))}
+                    </PopoverContent>
+                  </Popover>
+                ) : null}
+
+                {model.resolutions.length ? (
+                  <div className="flex shrink-0 items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] p-0.5">
+                    {model.resolutions.map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => setQuality(option)}
+                        className={cn(
+                          "rounded-md px-2 py-1 font-display text-[12px] font-semibold tracking-[0.05em] transition-colors",
+                          option === quality
+                            ? "bg-[hsl(var(--electric-blue)/0.2)] text-[hsl(var(--electric-cyan))]"
+                            : "text-foreground/70 hover:text-foreground",
+                        )}
+                      >
+                        {option}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="ml-auto flex items-center gap-3">
+                  <span className="hidden text-[12px] text-[hsl(var(--electric-cyan))] sm:block">
+                    {costPreview(estimatedCredits, estimatedCostUsd)}
+                  </span>
+                  <Button
+                    onClick={() => creditAction.commit(buttonCredits, handleGenerate)}
+                    disabled={!prompt.trim()}
+                    className="h-auto rounded-xl bg-[hsl(var(--electric-blue))] px-6 py-3 font-display text-[14px] font-bold tracking-[0.06em] text-[hsl(var(--primary-foreground))] shadow-[0_0_36px_-12px_hsl(var(--electric-blue))] transition-all duration-200 hover:-translate-y-[1px] hover:bg-[hsl(var(--electric-cyan))] disabled:translate-y-0 disabled:opacity-40 disabled:shadow-none"
+                  >
+                    <Sparkles size={16} className="mr-2" />
+                    {creditAction.insufficient(buttonCredits) ? "NEED" : "GENERATE"}
+                    <CreditCost amount={buttonCredits} insufficient={creditAction.insufficient(buttonCredits)} />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
 
   return (
     <Shell>

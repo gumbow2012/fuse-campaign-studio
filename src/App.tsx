@@ -165,6 +165,8 @@ const App = () => (
             <Route path="/preview/cro" element={<CroPreviewPage />} />
             {/* Unlinked on purpose — plan item 5, awaiting Kade before anything points at it. */}
             <Route path="/preview/fuse-originals" element={<FuseOriginalsPreviewPage />} />
+            {/* Higgsfield-pattern studio layout, for review. Live studio is untouched. */}
+            <Route path="/preview/studio" element={<CustomerRoute><GenerationStudio variant="v2" /></CustomerRoute>} />
             <Route path="/oauth/consent" element={<OAuthConsentPage />} />
 
             <Route path="/contact" element={<ContactPage />} />
