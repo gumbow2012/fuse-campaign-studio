@@ -322,6 +322,33 @@ const STUDIO_MODELS: StudioModel[] = [
  * table row, so it never passes through the edge function's serializer. Without this, a live
  * UPDATE would put the fal endpoint back on screen seconds after the API hid it.
  */
+/**
+ * How the engine picker is grouped.
+ *
+ * Fourteen models in one flat list sorted by a `recommended` flag made our own two models —
+ * the only ones nobody else has — the hardest to find in it. FUSE_MODEL_KEYS is the whole
+ * grouping rule: anything listed there is ours, everything else falls into Images or Video by
+ * kind, in registry order.
+ */
+const FUSE_MODEL_KEYS: StudioModelKey[] = ["retro-ps2", "poly-2.5"];
+
+const MODEL_GROUPS: { title: string; models: StudioModel[] }[] = [
+  {
+    title: "FUSE ORIGINALS",
+    models: FUSE_MODEL_KEYS
+      .map((key) => STUDIO_MODELS.find((entry) => entry.key === key))
+      .filter((entry): entry is StudioModel => Boolean(entry)),
+  },
+  {
+    title: "IMAGE",
+    models: STUDIO_MODELS.filter((e) => e.kind === "image" && !FUSE_MODEL_KEYS.includes(e.key)),
+  },
+  {
+    title: "VIDEO",
+    models: STUDIO_MODELS.filter((e) => e.kind === "video" && !FUSE_MODEL_KEYS.includes(e.key)),
+  },
+].filter((group) => group.models.length > 0);
+
 const studioModelLabel = (payload: unknown): string | null => {
   const row = (payload ?? {}) as Record<string, unknown>;
   const key = typeof row.image_model === "string"
@@ -2047,38 +2074,40 @@ export default function GenerationStudio({ initialModel }: { initialModel?: Stud
                   align="start"
                   className="w-[--radix-popover-trigger-width] border-white/12 bg-background/95 p-2 backdrop-blur-xl"
                 >
-                  <p className="px-2 pb-2 font-display text-[13px] font-semibold tracking-[0.05em] text-foreground">
-                    CHOOSE AN ENGINE
-                  </p>
-                  <div className="max-h-80 space-y-1 overflow-y-auto">
-                    {[...STUDIO_MODELS]
-                      .sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended))
-                      .map((entry) => (
-                        <button
-                          key={entry.key}
-                          type="button"
-                          onClick={() => {
-                            setModelKey(entry.key);
-                            setModelOpen(false);
-                          }}
-                          className={cn(
-                            "flex w-full items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
-                            entry.key === modelKey
-                              ? "border-[hsl(var(--electric-blue)/0.45)] bg-[hsl(var(--electric-blue)/0.1)]"
-                              : "border-transparent hover:border-white/15 hover:bg-white/[0.04]",
-                          )}
-                        >
-                          <span className="mt-0.5 rounded-lg border border-white/12 bg-black/40 p-1.5 text-[hsl(var(--electric-cyan))]">
-                            {entry.kind === "image" ? <ImageIcon size={15} /> : <Video size={15} />}
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block font-display text-[15px] font-semibold tracking-[0.02em] text-foreground">
-                              {entry.label}
+                  <div className="max-h-80 space-y-3 overflow-y-auto">
+                    {MODEL_GROUPS.map((group) => (
+                      <div key={group.title} className="space-y-1">
+                        <p className="px-2 pb-0.5 font-display text-[12px] font-semibold tracking-[0.06em] text-muted-foreground">
+                          {group.title}
+                        </p>
+                        {group.models.map((entry) => (
+                          <button
+                            key={entry.key}
+                            type="button"
+                            onClick={() => {
+                              setModelKey(entry.key);
+                              setModelOpen(false);
+                            }}
+                            className={cn(
+                              "flex w-full items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                              entry.key === modelKey
+                                ? "border-[hsl(var(--electric-blue)/0.45)] bg-[hsl(var(--electric-blue)/0.1)]"
+                                : "border-transparent hover:border-white/15 hover:bg-white/[0.04]",
+                            )}
+                          >
+                            <span className="mt-0.5 rounded-lg border border-white/12 bg-black/40 p-1.5 text-[hsl(var(--electric-cyan))]">
+                              {entry.kind === "image" ? <ImageIcon size={15} /> : <Video size={15} />}
                             </span>
-                            <span className="block text-[13px] text-muted-foreground">{entry.blurb}</span>
-                          </span>
-                        </button>
-                      ))}
+                            <span className="min-w-0">
+                              <span className="block font-display text-[15px] font-semibold tracking-[0.02em] text-foreground">
+                                {entry.label}
+                              </span>
+                              <span className="block text-[13px] text-muted-foreground">{entry.blurb}</span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ))}
                   </div>
                 </PopoverContent>
               </Popover>
