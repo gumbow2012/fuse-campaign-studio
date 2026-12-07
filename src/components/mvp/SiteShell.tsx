@@ -20,6 +20,7 @@ import { AccountPopover } from "@/components/AccountMenu";
 import FeatureNewBadge from "@/components/FeatureNewBadge";
 import SiteFooter from "@/components/mvp/SiteFooter";
 import PromoOfferBar from "@/components/mvp/PromoOfferBar";
+import MegaNav from "@/components/mvp/MegaNav";
 import type { FeatureKey } from "@/lib/featureRegistry";
 import { croEnabled } from "@/config/featureFlags";
 
@@ -67,12 +68,18 @@ const iconNavLinkClass = ({ isActive }: { isActive: boolean }) =>
     focusRing,
   );
 
+/*
+ * Was a pill: rounded-full with a border and a fill, on every link. Six of them in a row read
+ * as six buttons of equal weight, which is no hierarchy at all — Kade's words were blunter.
+ * Now it is a plain label that takes colour on hover and cyan when active, matching MegaNav
+ * above it so the tablet row and the xl row are the same design, not two.
+ */
 const textNavLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
-    "inline-flex items-center rounded-full border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] transition-colors sm:text-xs",
+    "inline-flex items-center whitespace-nowrap rounded-lg px-2.5 py-1.5 font-display text-[10.5px] font-semibold uppercase tracking-[0.13em] transition-colors",
     isActive
-      ? "border-cyan-200/30 bg-white/10 text-cyan-100"
-      : "border-white/10 bg-white/[0.03] text-muted-foreground hover:border-white/20 hover:text-foreground",
+      ? "text-[hsl(var(--electric-cyan))]"
+      : "text-foreground/70 hover:text-[hsl(var(--electric-cyan))]",
     focusRing,
   );
 
@@ -204,11 +211,11 @@ export default function SiteShell({ children }: { children: ReactNode }) {
       ) : null}
       <header className="sticky top-0 z-40 border-b border-white/10 bg-background/75 backdrop-blur-xl">
 
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-3 py-3.5 sm:px-4 md:px-6 md:py-4 lg:px-8">
+        <div className="mx-auto flex w-full max-w-[1480px] items-center justify-between gap-2 px-3 py-3.5 sm:px-4 md:px-6 md:py-4 lg:px-8">
           <Link
             to="/"
             aria-label="FUSE home"
-            className={cn("flex min-w-0 shrink items-center gap-2.5 rounded-xl md:gap-3", focusRing)}
+            className={cn("flex shrink-0 items-center gap-2.5 rounded-xl md:gap-3", focusRing)}
           >
             <img src={FUSE_ICON_SRC} alt="" className="h-9 w-9 shrink-0 rounded-xl object-contain sm:h-10 sm:w-10 md:h-11 md:w-11 lg:h-12 lg:w-12" />
             <div className="flex min-w-0 items-center">
@@ -217,7 +224,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
           </Link>
 
           {/* ── Mobile / tablet cluster: credits + account + menu ── */}
-          <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+          <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
             {/* Tablet: key sections inline, everything else in the More menu */}
             <nav className="hidden items-center gap-1.5 md:flex" aria-label="Primary">
               <NavLink to="/app/templates" className={textNavLinkClass}>
@@ -390,48 +397,18 @@ export default function SiteShell({ children }: { children: ReactNode }) {
           </div>
 
           {/* ── Desktop nav ── */}
-          <div className="hidden flex-col gap-2 lg:flex lg:items-end">
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <nav className="flex w-auto flex-wrap items-center justify-end gap-1.5" aria-label="Primary">
-                {user ? (
-                  <NavLink to="/" className={iconNavLinkClass} end aria-label="Home" title="Home">
-                    <Home className="h-4 w-4" aria-hidden="true" />
-                  </NavLink>
-                ) : null}
-                <NavLink to="/app/templates" className={textNavLinkClass}>
-                  Explore
-                </NavLink>
-                <NavLink to="/maddenai" className={textNavLinkClass}>
-                  MADDEN AI
-                </NavLink>
-                {user ? (
-                  <>
-                    <a
-                      href="/#new-today"
-                      className={cn(
-                        "inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:border-white/20 hover:text-foreground motion-reduce:transition-none sm:text-xs",
-                        focusRing,
-                      )}
-                    >
-                      New Drops
-                    </a>
-                    <NavLink to="/creators" className={textNavLinkClass}>
-                      Creators
-                    </NavLink>
-                  </>
-                ) : null}
-                <NavLink to="/pricing" className={textNavLinkClass}>
-                  Pricing
-                </NavLink>
-                <NavLink to="/credits" className={textNavLinkClass}>
-                  Credits
-                </NavLink>
-                {user ? (
-                  <NavLink to="/contact" className={iconNavLinkClass} aria-label="Contact" title="Contact">
-                    <Mail className="h-4 w-4" aria-hidden="true" />
-                  </NavLink>
-                ) : null}
-
+          <div className="hidden flex-col gap-2 xl:flex xl:items-end">
+            <div className="flex min-w-0 items-center justify-end gap-3">
+              {/*
+                The old row was six identical grey pills — Explore, MADDEN AI, Creators,
+                Pricing, Credits, Community — all the same weight, so nothing read as more
+                important than anything else and the studios were not in the header at all.
+                MegaNav replaces it: plain labels in our display face, and the Image / Video /
+                Campaigns / Creators panels put every studio one hover from the front page.
+                The account cluster below is untouched.
+              */}
+              <MegaNav />
+              <nav className="flex w-auto items-center justify-end gap-1.5" aria-label="Account">
                 <div className="flex items-center gap-2">
                   {user ? (
                     /* ONE cohesive cluster: credits · notifications · account */

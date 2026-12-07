@@ -121,20 +121,22 @@ const NAV: Panel[] = [
 
 const FLAT: Item[] = [
   { label: "MADDEN AI", to: "/maddenai" },
+  { label: "Community", to: "/community" },
   { label: "Pricing", to: "/pricing" },
+  { label: "Credits", to: "/credits" },
 ];
 
 const triggerClass =
   // [&>svg]:hidden kills shadcn's chevron. Kade said no icons, and Higgsfield's own top row has none.
-  "[&>svg]:hidden whitespace-nowrap font-display text-[11px] font-semibold uppercase tracking-[0.18em] text-foreground/70 transition-colors hover:text-[hsl(var(--electric-cyan))] data-[state=open]:text-[hsl(var(--electric-cyan))]";
+  "[&>svg]:hidden whitespace-nowrap font-display text-[10.5px] font-semibold uppercase tracking-[0.13em] text-foreground/70 transition-colors hover:text-[hsl(var(--electric-cyan))] data-[state=open]:text-[hsl(var(--electric-cyan))]";
 
 export default function MegaNav({ className }: { className?: string }) {
   return (
-    <NavigationMenu className={cn("hidden lg:flex", className)}>
+    <NavigationMenu className={cn("hidden xl:flex", className)}>
       <NavigationMenuList className="gap-1">
         <NavigationMenuItem>
           <NavigationMenuLink asChild>
-            <NavLink to="/" end className={cn(triggerClass, "inline-flex h-10 items-center px-3")}>
+            <NavLink to="/" end className={cn(triggerClass, "inline-flex h-10 items-center px-2.5")}>
               Home
             </NavLink>
           </NavigationMenuLink>
@@ -142,7 +144,7 @@ export default function MegaNav({ className }: { className?: string }) {
 
         {NAV.map((panel) => (
           <NavigationMenuItem key={panel.label}>
-            <NavigationMenuTrigger className={cn(triggerClass, "h-10 bg-transparent px-3 hover:bg-white/[0.06]")}>
+            <NavigationMenuTrigger className={cn(triggerClass, "h-10 bg-transparent px-2.5 hover:bg-white/[0.06]")}>
               {panel.label}
             </NavigationMenuTrigger>
             <NavigationMenuContent>
@@ -190,7 +192,7 @@ export default function MegaNav({ className }: { className?: string }) {
         {FLAT.map((item) => (
           <NavigationMenuItem key={item.to}>
             <NavigationMenuLink asChild>
-              <NavLink to={item.to} className={cn(triggerClass, "inline-flex h-10 items-center px-3")}>
+              <NavLink to={item.to} className={cn(triggerClass, "inline-flex h-10 items-center px-2.5")}>
                 {item.label}
               </NavLink>
             </NavigationMenuLink>
