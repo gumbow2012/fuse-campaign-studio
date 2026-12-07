@@ -1,4 +1,4 @@
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   NavigationMenu,
   NavigationMenuContent,
@@ -30,11 +30,22 @@ import { cn } from "@/lib/utils";
 
 type Item = { label: string; to: string; note?: string; badge?: "NEW" | "FREE" };
 type Feature = { src: string; label: string; caption: string };
-type Panel = { label: string; columns: Array<{ heading: string; items: Item[] }>; feature: Feature };
+type Panel = {
+  label: string;
+  /**
+   * Where a real mouse click on the top-row word goes. See the trigger for why keyboard is
+   * exempt. Optional: only Image has one so far (Kade asked for that one), and a panel
+   * without it keeps the old behaviour of opening on click and going nowhere.
+   */
+  to?: string;
+  columns: Array<{ heading: string; items: Item[] }>;
+  feature: Feature;
+};
 
 const NAV: Panel[] = [
   {
     label: "Image",
+    to: "/app/lab/studio",
     feature: {
       src: "/template-previews/jeans.mp4",
       label: "Outfit Swap",
@@ -188,6 +199,7 @@ function PanelFeature({ feature }: { feature: Feature }) {
 }
 
 export default function MegaNav({ className }: { className?: string }) {
+  const navigate = useNavigate();
   return (
     <NavigationMenu className={cn("hidden lg:flex", className)}>
       <NavigationMenuList className="gap-0.5">
@@ -201,7 +213,22 @@ export default function MegaNav({ className }: { className?: string }) {
 
         {NAV.map((panel) => (
           <NavigationMenuItem key={panel.label}>
-            <NavigationMenuTrigger className={cn(triggerClass, "h-10 bg-transparent px-2 hover:bg-white/[0.06]")}>
+            <NavigationMenuTrigger
+              className={cn(triggerClass, "h-10 bg-transparent px-2 hover:bg-white/[0.06]")}
+              /**
+               * Kade, 2026-12-07: clicking the top-row word should GO somewhere, not just
+               * open the panel. Hover still opens it, so the menu is not lost.
+               *
+               * `event.detail > 0` is the guard that keeps this accessible. Radix opens the
+               * panel on Enter/Space, and the browser delivers that as a synthetic click with
+               * detail === 0. Navigating on every click would therefore make the whole submenu
+               * unreachable by keyboard — the links inside could never be tabbed to, because
+               * the first Enter would route the user away. Real mouse clicks carry detail >= 1.
+               */
+              onClick={(event) => {
+                if (event.detail > 0 && panel.to) navigate(panel.to);
+              }}
+            >
               {panel.label}
             </NavigationMenuTrigger>
             <NavigationMenuContent>

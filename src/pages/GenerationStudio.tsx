@@ -67,7 +67,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
 import SiteShell from "@/components/mvp/SiteShell";
 import MaddenAIShell from "@/components/maddenai/MaddenAIShell";
-import { useLocation } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import PageMeta from "@/components/mvp/PageMeta";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1135,7 +1135,26 @@ export default function GenerationStudio(
 
   const [modelKey, setModelKey] = useState<StudioModelKey>(initialModel ?? "nano-banana-pro");
   const [modelOpen, setModelOpen] = useState(false);
-  const [prompt, setPrompt] = useState("");
+  /**
+   * `?prompt=` seeds the box once, so a prompt typed somewhere else (the home hero's Retro
+   * box) survives the navigation instead of being thrown away at the door. Read in the
+   * initialiser rather than an effect: an effect would let the empty box paint first and
+   * then overwrite anything the user had already started typing during that frame.
+   */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [prompt, setPrompt] = useState(() => searchParams.get("prompt")?.slice(0, 2000) ?? "");
+  /**
+   * Drop it from the URL once consumed. Otherwise a refresh or a back-navigation re-seeds
+   * the box and silently discards whatever the user changed it to.
+   */
+  useEffect(() => {
+    if (!searchParams.has("prompt")) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("prompt");
+    setSearchParams(next, { replace: true });
+    // Run once for the seed that was present on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** Shot plan read from a loaded generation (never regenerated here). */
   const [shotPlan, setShotPlan] = useState<ShotPlanEntry[]>([]);
   const [directionExpanded, setDirectionExpanded] = useState(true);

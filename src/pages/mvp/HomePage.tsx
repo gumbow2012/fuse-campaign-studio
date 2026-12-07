@@ -40,7 +40,7 @@ import HeroWorkflowAnimation from "@/components/mvp/HeroWorkflowAnimation";
 import MaddenAIHero from "@/components/maddenai/MaddenAIHero";
 import { Ps2Glyph } from "@/components/maddenai/ps2";
 import FeaturedCollabSection from "@/components/mvp/FeaturedCollabSection";
-import { VideoSpotlight, ImageSpotlight } from "@/components/mvp/StudioSpotlights";
+import { VideoSpotlight } from "@/components/mvp/StudioSpotlights";
 import RetroPolySection from "@/components/mvp/RetroPolySection";
 
 import { track } from "@/lib/analytics/track";
@@ -358,6 +358,9 @@ type MerchandisedShelf = {
 
 /* ---------------------------------- page ---------------------------------- */
 
+
+/** See the hero block below. One line to put the marketplace hero back on the page. */
+const SHOW_MARKETPLACE_HERO = false;
 
 export default function HomePage() {
   const { user, isCreator, isAdmin } = useAuth();
@@ -731,7 +734,25 @@ export default function HomePage() {
         </div>
       ) : null}
 
-      {/* 1 · TEMPLATE-FIRST HERO (PS2 blue) */}
+      {/*
+        0 · HERO — Retro PS2. Kade's call 2026-12-07: the in-house low-poly engine leads the
+        page, because it is the one thing on FUSE nobody else sells. The template-first
+        marketplace hero follows directly below rather than being deleted; it still carries
+        the "pick one, upload, run" pitch for anyone who scrolls past the engine.
+      */}
+      <RetroPolySection />
+
+      {/*
+        1 · TEMPLATE-FIRST HERO (PS2 blue) — HIDDEN 2026-12-07 at Kade's call, once Retro PS2
+        became the hero above. Two full-bleed headline blocks stacked back to back pushed the
+        actual templates below three screens of pitch.
+
+        Hidden behind a flag rather than deleted: it is ~240 lines carrying the "pick one,
+        upload your products, hit run" pitch plus the live campaign-stack animation, and that
+        argument may want a home further down the page later. Flip this to true to restore it.
+      */}
+      {SHOW_MARKETPLACE_HERO ? (
+        <>
       <section className="relative overflow-hidden border-b border-white/10">
         <div
           aria-hidden
@@ -979,7 +1000,9 @@ export default function HomePage() {
 
         </div>
 
-      </section>
+        </section>
+        </>
+      ) : null}
 
 
 
@@ -995,8 +1018,8 @@ export default function HomePage() {
         once the verification sweep has produced real frames for its grid.
       */}
       <VideoSpotlight />
-      <RetroPolySection />
-      <ImageSpotlight />
+      {/* ImageSpotlight removed 2026-12-07 at Kade's call — the four studio cards plus a
+          four-up still grid repeated what the mega nav's Image panel already says. */}
 
 
 

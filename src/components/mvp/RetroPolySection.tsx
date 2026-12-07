@@ -1,4 +1,5 @@
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { PS2, Ps2Glyph, ps2Button, ps2Ghost } from "@/components/maddenai/ps2";
 import { track } from "@/lib/analytics/track";
@@ -29,6 +30,89 @@ const SHOTS: Shot[] = [
   { src: "/retro-showcase/motel-pool.webp", prompt: "a motel pool" },
 ];
 
+/**
+ * The hero's prompt box.
+ *
+ * Kade, 2026-12-07: "an actual prompt box and it previewing typing out prompt examples."
+ * Both halves matter and the second is the easy one to get wrong — a box that animates but
+ * throws your text away is worse than no box, so this one submits to the real studio and
+ * GenerationStudio reads `?prompt=` on mount.
+ *
+ * The examples are SHOTS' own prompts, so whatever is mid-type is literally the caption of a
+ * tile further down the same section. Nothing here invents a capability.
+ */
+function RetroPromptBox() {
+  const navigate = useNavigate();
+  const [value, setValue] = useState("");
+  const [typed, setTyped] = useState("");
+  /** Any real interaction kills the animation for good — never fight the user's cursor. */
+  const [live, setLive] = useState(false);
+  const liveRef = useRef(false);
+
+  useEffect(() => {
+    if (liveRef.current) return;
+    // A placeholder that types itself is decoration. Honour the OS setting and show one
+    // complete example instead of animating.
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      setTyped(SHOTS[0].prompt);
+      return;
+    }
+    let shot = 0;
+    let char = 0;
+    let erasing = false;
+    let timer: number;
+    const tick = () => {
+      if (liveRef.current) return;
+      const full = SHOTS[shot].prompt;
+      char += erasing ? -1 : 1;
+      setTyped(full.slice(0, char));
+      let delay = erasing ? 28 : 58;
+      if (!erasing && char >= full.length) { erasing = true; delay = 1500; }
+      else if (erasing && char <= 0) { erasing = false; shot = (shot + 1) % SHOTS.length; delay = 320; }
+      timer = window.setTimeout(tick, delay);
+    };
+    timer = window.setTimeout(tick, 700);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const goLive = () => {
+    liveRef.current = true;
+    setLive(true);
+  };
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const scene = value.trim();
+    track("home_retro_prompt_submit", { surface: "retro_hero", had_text: Boolean(scene) });
+    navigate(scene ? `/app/lab/retro?prompt=${encodeURIComponent(scene)}` : "/app/lab/retro");
+  };
+
+  return (
+    <form onSubmit={submit} className="mx-auto mt-8 w-full max-w-[640px]">
+      <div className="flex items-center gap-2 rounded-2xl border border-sky-300/30 bg-black/45 p-2 shadow-[0_0_60px_-24px_rgba(77,168,255,0.9)] focus-within:border-sky-300/60">
+        <label htmlFor="retro-hero-prompt" className="sr-only">
+          Describe a scene to render as a 2002 game frame
+        </label>
+        <input
+          id="retro-hero-prompt"
+          value={value}
+          onChange={(e) => { goLive(); setValue(e.target.value); }}
+          onFocus={goLive}
+          /* Before the user touches it the animated text IS the placeholder; after, a plain one. */
+          placeholder={live ? "Describe a scene…" : `${typed}▋`}
+          className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[15px] text-white placeholder:text-sky-100/55 focus:outline-none"
+        />
+        <button type="submit" className={ps2Button}>
+          <Ps2Glyph />
+          Generate
+          <ArrowRight className="h-[18px] w-[18px] transition-transform duration-200 group-hover:translate-x-[5px] motion-reduce:transition-none" />
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export default function RetroPolySection() {
   return (
     <section
@@ -57,7 +141,7 @@ export default function RetroPolySection() {
       />
       <div aria-hidden className="crt-overlay" />
 
-      <div className="container relative z-[2] py-12 lg:py-16">
+      <div className="container relative z-[2] py-16 lg:py-24">
         <div className="mx-auto max-w-[760px] text-center">
           <p className="flex items-center justify-center gap-2.5">
             <span className="font-display text-[11px] font-bold uppercase tracking-[0.3em] text-sky-200/80">
@@ -85,16 +169,9 @@ export default function RetroPolySection() {
             frames for clips up to 30 seconds.
           </p>
 
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              to="/app/lab/retro"
-              className={ps2Button}
-              onClick={() => track("home_retro_cta_click", { surface: "retro_poly_section" })}
-            >
-              <Ps2Glyph />
-              Try Retro PS2
-              <ArrowRight className="h-[18px] w-[18px] transition-transform duration-200 group-hover:translate-x-[5px] motion-reduce:transition-none" />
-            </Link>
+          <RetroPromptBox />
+
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <Link to="/app/templates" className={ps2Ghost}>
               Browse campaigns
             </Link>
