@@ -372,52 +372,119 @@ const clamp = (v: unknown) => {
  * failing grader is visible in the eval as a collapse in `graded` count rather than as bad art.
  */
 /**
- * Identity check — a SEPARATE Gemini call, and it has to be.
+ * Cast comparison — describe both frames, compare in CODE. Third design; the first two failed
+ * and the failures are the reason this one is shaped the way it is.
  *
- * MEASURED 2026-12-07. character_copied was first added as a field on the similarity rubric and
- * it did not work: it returned "clean" for the anchor graded AGAINST ITSELF, the strongest
- * positive that exists. The reason is the rubric's own framing. That prompt opens "judge only
- * whether image 2 looks like it came out of the same renderer as image 1" and defines 100 as
- * "indistinguishable from image 1". The model is in measure-sameness mode, where matching is
- * the good answer, and it reads a question about identity as one more similarity axis.
+ * ATTEMPT 1: `character_copied` as a field on the similarity rubric. Returned false for the
+ * anchor graded against itself. That rubric opens "judge only whether image 2 came out of the
+ * same renderer as image 1" and defines 100 as "indistinguishable", so the model sits in
+ * measure-sameness mode and reads identity as one more axis where matching is GOOD.
  *
- * You cannot ask "are these too alike?" inside a rubric that rewards alikeness. So this is its
- * own call, with no scoring language in it at all, and the word style appears only to be set
- * aside. One extra Gemini call per frame; those are negligible next to a generation.
+ * ATTEMPT 2: its own call, no scoring language, asking `same_character` directly. STILL false
+ * for the anchor against itself — but `shared_traits` came back correct ("spiky dreadlock
+ * hair", "dark skin tone"). So the model plainly SEES the overlap and will not assert the
+ * identity. That is a face-matching guardrail, and no rewording gets around it: asking "is
+ * this the same person" is the thing being declined.
  *
- * ALWAYS run the positive control after touching this prompt: grade the anchor against itself
- * and confirm it comes back same_character true. A detector that cannot fire is worse than no
- * detector, because it produces a clean number that gets believed.
+ * So stop asking. The model describes a fictional game character willingly and accurately, one
+ * image at a time, with no comparison in the request at all. Describe both, compare here, in
+ * code that can be unit-tested without spending a generation.
+ *
+ * The comparison also yields what a yes/no never could: WHICH traits carry over. The residual
+ * after the 12-07 prompt fix is not a copied person any more, it is a copied costume — olive
+ * cargos and chunky white sneakers on most generated people — and `overlap` names it.
  */
-const IDENTITY_SCHEMA = {
+const CAST_SCHEMA = {
   type: "object",
   properties: {
-    people_in_image_2: { type: "integer" },
-    same_character: { type: "boolean" },
-    shared_traits: { type: "array", items: { type: "string" } },
-    reasoning: { type: "string" },
+    people: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          hair: { type: "string" },
+          top: { type: "string" },
+          bottoms: { type: "string" },
+          footwear: { type: "string" },
+          accessories: { type: "string" },
+        },
+        required: ["hair", "top", "bottoms", "footwear", "accessories"],
+      },
+    },
   },
-  required: ["people_in_image_2", "same_character", "shared_traits"],
+  required: ["people"],
 } as const;
 
-const identityPrompt = (scene: string) =>
-  [
-    "These are two frames from the same video game. Both are built by the same artist in the same",
-    "art style, so they WILL look alike in rendering. That is expected and is not what you are",
-    "judging. Ignore polygon count, texture resolution, lighting and colour grading entirely.",
-    "You are the casting director. Your only question is WHO is on screen.",
-    "people_in_image_2: how many people are visible in image 2. Use 0 if it shows no person.",
-    "same_character: true if image 2 shows the SAME CHARACTER as a person in image 1 — the studio",
-    "reusing one character model rather than building a new one. Judge it the way a player would:",
-    "the same face and hairstyle, or the same distinctive outfit worn the same way, means the same",
-    "character. Two different people in matching art style are NOT the same character. If image 2",
-    "shows no person at all, same_character is false.",
-    "shared_traits: name each specific feature the two share — for example \"twist/dreadlock hair\",",
-    "\"hoop earrings\", \"olive cargo trousers\", \"chunky white low-top sneakers\", \"denim jacket\".",
-    "List them even when you answer false; an empty list means the two have nothing in common.",
-    `For context, image 2 was generated for this scene: "${scene}". A scene that does not describe`,
-    "a particular person has no reason to show the person from image 1.",
-  ].join(" ");
+const CAST_PROMPT = [
+  "This is one frame from a low-poly video game. Describe every human character visible in it.",
+  "These are fictional game characters, not photographs of people.",
+  "For each one give five short phrases: hair (style and colour), top (garment and colour),",
+  "bottoms (garment and colour), footwear (type and colour), accessories (jewellery, hat, bag,",
+  "eyewear — or \"none\").",
+  "Describe only what is worn and visible. Do not mention the art style, polygon count, texture",
+  "resolution or lighting, and do not guess at who anyone is.",
+  "If the frame shows no people at all, return an empty list.",
+].join(" ");
+
+export type CastMember = {
+  hair: string; top: string; bottoms: string; footwear: string; accessories: string;
+};
+
+/**
+ * A WHITELIST of identity-bearing features, not a blacklist of generic ones.
+ *
+ * The blacklist version failed its own test: "short brown spiky hair" matched "spiky dreadlock
+ * twists" on the word "spiky", and a plain colour word like "white" or a bare noun like
+ * "jacket" linked costumes that have nothing to do with each other. Subtracting generic words
+ * never terminates — there is always another one. Listing the features that actually identify
+ * a character does, and it is auditable: if something is missed, the word to add is obvious.
+ *
+ * Colours are deliberately absent. Two people in a PS2 streetwear game will both wear black.
+ */
+const DISTINCTIVE = [
+  // hairstyle
+  "dreadlock", "dread", "loc", "twist", "braid", "cornrow", "afro", "ponytail", "bun",
+  "mohawk", "buzzcut", "bald", "beard", "moustache", "mustache",
+  // accessories
+  "hoop", "earring", "necklace", "pendant", "chain", "piercing", "sunglass", "glasses",
+  "cap", "beanie", "bucket", "durag", "bandana", "headband", "backpack", "watch",
+  // garment cut, the part that is a costume rather than a colour
+  "denim", "varsity", "tracksuit", "hoodie", "cargo", "crop", "tank", "trench", "leather",
+  "flannel", "plaid", "camo", "bomber", "overall", "apron", "jersey", "windbreaker",
+];
+
+/** Light stemming only: the grader writes "dreadlocks" one call and "dreadlock" the next. */
+const feats = (v: unknown) => {
+  const t = String(v ?? "").toLowerCase();
+  return new Set(DISTINCTIVE.filter((d) => t.includes(d)));
+};
+
+/**
+ * Pure, and exported so it can be tested without a network call. Two descriptions match on a
+ * slot when they share an identity-bearing FEATURE in it — never a colour, never a bare noun.
+ */
+export function castOverlap(a: CastMember, b: CastMember) {
+  const slots: Array<keyof CastMember> = ["hair", "top", "bottoms", "footwear", "accessories"];
+  const hit: string[] = [];
+  const traits: string[] = [];
+  for (const k of slots) {
+    const fa = feats(a[k]);
+    const shared = [...feats(b[k])].filter((f) => fa.has(f));
+    if (shared.length) { hit.push(k); traits.push(...shared); }
+  }
+  return { slots: hit, traits: [...new Set(traits)], count: hit.length, hairShared: hit.includes("hair") };
+}
+
+/**
+ * A REUSED CHARACTER shares its hairstyle and at least two other slots. Calibrated against the
+ * labelled frames in retro-cast_test.ts, including the near miss that forces the threshold:
+ * the red-tracksuit runner shares dreadlocks and white sneakers with the anchor and is plainly
+ * a different character, so two slots cannot be enough.
+ *
+ * A costume carried over WITHOUT the hairstyle is not a reused character and does not fail the
+ * frame — but it is still worth seeing, so it shows up in `traits` either way.
+ */
+export const castIsReused = (o: ReturnType<typeof castOverlap>) => o.hairShared && o.count >= 3;
 
 export type RetroIdentity = {
   same_character: boolean;
@@ -426,29 +493,53 @@ export type RetroIdentity = {
   checked: boolean;
 };
 
+const describeCast = async (admin: AdminClient, url: string): Promise<CastMember[] | null> => {
+  const { ask } = await import("./hat-film-qa-gemini.ts");
+  try {
+    const raw = (await ask(admin, CAST_PROMPT, CAST_SCHEMA, [url])) as Record<string, unknown>;
+    return Array.isArray(raw.people) ? (raw.people as CastMember[]) : [];
+  } catch {
+    return null;
+  }
+};
+
+/** Anchors are a fixed pool, so describe each one once per isolate rather than per frame. */
+const anchorCast = new Map<string, CastMember[]>();
+
 /**
- * Returns checked:false on any failure. The CALLER decides what an unchecked frame means;
- * this must never report "clean" for a check that did not happen.
+ * checked:false on any failure. The CALLER decides what unchecked means; this must never
+ * report "clean" for a check that did not run.
  */
 export async function checkRetroIdentity(
   admin: AdminClient,
   args: { imageUrl: string; scene: string; anchorUrl: string },
 ): Promise<RetroIdentity> {
-  const { ask } = await import("./hat-film-qa-gemini.ts");
-  try {
-    const raw = (await ask(admin, identityPrompt(args.scene), IDENTITY_SCHEMA,
-      [args.anchorUrl, args.imageUrl])) as Record<string, unknown>;
-    return {
-      same_character: raw.same_character === true,
-      people_in_image_2: Number(raw.people_in_image_2) || 0,
-      shared_traits: Array.isArray(raw.shared_traits)
-        ? raw.shared_traits.filter((t): t is string => typeof t === "string").slice(0, 12)
-        : [],
-      checked: true,
-    };
-  } catch {
-    return { same_character: false, people_in_image_2: 0, shared_traits: [], checked: false };
+  const blank = { same_character: false, people_in_image_2: 0, shared_traits: [], checked: false };
+  let anchor = anchorCast.get(args.anchorUrl);
+  if (!anchor) {
+    const d = await describeCast(admin, args.anchorUrl);
+    if (!d) return blank;
+    anchorCast.set(args.anchorUrl, d);
+    anchor = d;
   }
+  const frame = await describeCast(admin, args.imageUrl);
+  if (!frame) return blank;
+  if (anchor.length === 0 || frame.length === 0) {
+    return { same_character: false, people_in_image_2: frame.length, shared_traits: [], checked: true };
+  }
+  let best = { slots: [] as string[], traits: [] as string[], count: -1, hairShared: false };
+  for (const f of frame) {
+    for (const a of anchor) {
+      const o = castOverlap(a, f);
+      if (o.count > best.count) best = o;
+    }
+  }
+  return {
+    same_character: castIsReused(best),
+    people_in_image_2: frame.length,
+    shared_traits: best.traits,
+    checked: true,
+  };
 }
 
 export async function gradeRetroFrame(
