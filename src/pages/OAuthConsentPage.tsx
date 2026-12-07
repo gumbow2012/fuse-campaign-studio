@@ -100,6 +100,16 @@ export default function OAuthConsentPage() {
   const scopes = (details?.scope ?? "").split(" ").filter(Boolean);
   const clientName = details?.client?.name ?? "this app";
 
+  /*
+   * GoTrue answers an authorization that is expired, already approved, or already denied with
+   * the same "authorization not found" as one that never existed, so the text is all we have to
+   * go on. Worth telling apart: a stale link is the overwhelmingly common case (the id is
+   * single-use and short-lived, and signing in mid-flow burns part of its life), and the fix is
+   * "start again from the app", not "report a bug". Showing the raw server string alone left the
+   * page a dead end — no cause, no next step, no way out but the back button.
+   */
+  const isStaleRequest = /not found|no longer valid|expired|already/i.test(error ?? "");
+
   return (
     <SiteShell>
       <PageMeta
@@ -117,8 +127,32 @@ export default function OAuthConsentPage() {
             </div>
           ) : !details ? (
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-[-0.03em] text-white">Authorization unavailable</h1>
-              <p className="mt-3 text-sm text-destructive">{error ?? "This authorization request is not available."}</p>
+              <h1 className="font-display text-2xl font-bold tracking-[-0.03em] text-white">
+                {isStaleRequest ? "This request has expired" : "Authorization unavailable"}
+              </h1>
+              <p className="mt-3 text-sm text-foreground/85">
+                {isStaleRequest
+                  ? "Authorization links are single-use and only valid for a few minutes. Go back to the app you were connecting and start the connection again — this page will open fresh."
+                  : (error ?? "This authorization request is not available.")}
+              </p>
+              {isStaleRequest && error ? (
+                <p className="mt-2 text-xs text-muted-foreground">Server said: {error}</p>
+              ) : null}
+              <div className="mt-6 flex flex-wrap gap-3">
+                <Button
+                  onClick={() => void load()}
+                  className="rounded-full bg-cyan-300 font-sans text-xs font-bold uppercase tracking-[0.1em] text-slate-950 hover:bg-cyan-200"
+                >
+                  Try again
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => window.location.assign("/")}
+                  className="rounded-full border-white/15 bg-white/5 text-foreground hover:bg-white/10"
+                >
+                  Back to FUSE
+                </Button>
+              </div>
             </div>
           ) : (
             <div>
