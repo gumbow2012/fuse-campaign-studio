@@ -34,6 +34,13 @@ verify_jwt = false
 [functions.fal-webhook]
 verify_jwt = false
 
+# Gated by its own runner code, not a user JWT, so the gateway must let the request through
+# to reach that check. This was deployed with --no-verify-jwt by hand and NOT declared here,
+# which made it one bulk `supabase functions deploy` (what the main-push Action runs) away from
+# silently going JWT-only and breaking every retro eval. Declared, so it cannot regress.
+[functions.retro-engine]
+verify_jwt = false
+
 [functions.start-template-run]
 verify_jwt = false
 
