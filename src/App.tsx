@@ -114,6 +114,7 @@ import ContestsPage from "@/pages/mvp/ContestsPage";
 import Referrals from "@/pages/Referrals";
 import CroPreviewPage from "@/pages/preview/CroPreviewPage";
 import FuseOriginalsPreviewPage from "@/pages/preview/FuseOriginalsPreviewPage";
+import NavPreviewPage from "@/pages/NavPreviewPage";
 import OAuthConsentPage from "@/pages/OAuthConsentPage";
 
 import CreatorOnboarding from "@/pages/app/creator/CreatorOnboarding";
@@ -165,6 +166,8 @@ const App = () => (
             <Route path="/preview/cro" element={<CroPreviewPage />} />
             {/* Unlinked on purpose — plan item 5, awaiting Kade before anything points at it. */}
             <Route path="/preview/fuse-originals" element={<FuseOriginalsPreviewPage />} />
+            {/* Mega-nav draft. Unlinked; the real header in SiteShell is untouched. */}
+            <Route path="/preview/nav" element={<NavPreviewPage />} />
             {/* v2 is the default studio now; these two are the compare/rollback pair. */}
             <Route path="/preview/studio" element={<CustomerRoute><GenerationStudio variant="v2" /></CustomerRoute>} />
             <Route path="/preview/studio-classic" element={<CustomerRoute><GenerationStudio variant="classic" /></CustomerRoute>} />
