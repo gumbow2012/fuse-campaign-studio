@@ -457,13 +457,13 @@ export function storeLevelEdl(): StoreLevelSegment[] {
 export function storeLevelAvatarCheckPrompt(world: StoreLevelWorld, brand: string): string {
   return [
     "Judge a generated character sheet for a third-person game player model.",
-    "Images in order: 1 LOCKED MODEL SHEET (the authority on who the character is),",
-    "2 GENERATED SHEET, then the supplied PRODUCT PHOTOS.",
+    "Images in order: 1 LOCKED MODEL SHEET (the authority on the ART STYLE only, not on who",
+    "the character is), 2 GENERATED SHEET, then the supplied PRODUCT PHOTOS.",
     "Return JSON {pass:boolean,correction:string}. Empty correction when it passes.",
     "",
     "PASS only if ALL of these hold in the generated sheet:",
-    "- four views of the SAME man stand in a row: facing the camera, turned away, and both profiles",
-    "- he is the same person, face, hair and build as the locked model sheet",
+    "- four views of ONE man stand in a row: facing the camera, turned away, and both profiles,",
+    "  and it is recognisably the same face, hair and build in every one of the four",
     "- every view is full body, head to feet, nothing cropped off the top or bottom",
     "- he stands straight in a neutral pose on a plain flat backdrop",
     "- he is dressed head to toe in " + storeLevelOutfit(world, brand),
@@ -473,8 +473,8 @@ export function storeLevelAvatarCheckPrompt(world: StoreLevelWorld, brand: strin
     "",
     // The locked sheet is deliberately blank-garmented, so anything readable that is
     // not on a product photo was invented by the model on this pass.
-    "REJECT on any of: a different person or build from the locked model sheet; fewer than four",
-    "views, or two views showing the same side; a cropped head or cropped feet; a photorealistic",
+    "REJECT on any of: the four views disagreeing about the man's face, hair or build; fewer than",
+    "four views, or two views showing the same side; a cropped head or cropped feet; a photorealistic",
     "person; a chibi, toy, doll or big-headed figure; smooth modern CG or raytraced photorealism;",
     "any garment left plain when its product photo carries artwork; ANY logo, wordmark, slogan,",
     "number or lettering that does not appear on a supplied product photo, including on the shoes;",

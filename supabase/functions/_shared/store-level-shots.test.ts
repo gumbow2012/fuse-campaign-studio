@@ -479,11 +479,24 @@ describe("the gate on beat zero", () => {
     expect(p).toContain("cropped head or cropped feet");
   });
 
-  it("holds the character to the locked sheet and the garments to the photos", () => {
+  /**
+   * The locked sheet is a stock man in blank clothes; it carries the ART STYLE, not an
+   * identity anyone has a stake in. All 20 stills reference the GENERATED sheet, so
+   * campaign-wide consistency comes from that sheet whatever face it lands on. Demanding
+   * the stock man's face back cost four straight rejections on the first live run
+   * (job 099a1b79) and bought nothing. Self-consistency across the four views is the
+   * requirement that actually matters.
+   */
+  it("holds the four views to one man and the garments to the photos, not the stock face", () => {
     const p = prompt();
-    expect(p).toContain("same person, face, hair and build as the locked model sheet");
-    expect(p).toContain("a different person or build from the locked model sheet");
+    expect(p).toContain("recognisably the same face, hair and build in every one of the four");
+    expect(p).toContain("the four views disagreeing about the man's face, hair or build");
     expect(p).toContain("any garment left plain when its product photo carries artwork");
+    expect(p).not.toContain("same person, face, hair and build as the locked model sheet");
+  });
+
+  it("tells the checker the locked sheet governs style, not who the character is", () => {
+    expect(prompt()).toContain("the authority on the ART STYLE only");
   });
 
   it("restates the outfit by name, so the checker knows what he should be wearing", () => {
