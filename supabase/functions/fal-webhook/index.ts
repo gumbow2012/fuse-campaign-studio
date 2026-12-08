@@ -5,7 +5,7 @@ import { HAT_FILM_CONTEXT_KEY } from "../_shared/hat-film-recipe.ts";
 
 import nacl from "npm:tweetnacl";
 import { checkBrandDropStill } from "../_shared/brand-drop-qa.ts";
-import { checkStoreLevelStill } from "../_shared/store-level-qa.ts";
+import { checkStoreLevelFrame } from "../_shared/store-level-qa.ts";
 
 import { corsHeaders, createAdminClient, errorMessage, json } from "../_shared/supabase-admin.ts";
 import { completeAsyncStep, finalizeJobIfTerminal, retryHatProviderRefusal, runGraphJob, uploadRemoteAsset } from "../_shared/executor.ts";
@@ -171,7 +171,7 @@ Deno.serve(async (req) => {
       const check = await checkBrandDropStill(admin, step as any, requestId, outputUrl);
       if (check.handled) { await finalizeJobIfTerminal(admin, step.job_id); return json({ok:true,status:"checking"}); }
       if (check.payload) step.output_payload = check.payload;
-      const storeCheck = await checkStoreLevelStill(admin, step as any, requestId, outputUrl);
+      const storeCheck = await checkStoreLevelFrame(admin, step as any, requestId, outputUrl);
       if (storeCheck.handled) { await finalizeJobIfTerminal(admin, step.job_id); return json({ok:true,status:"checking"}); }
       if (storeCheck.payload) step.output_payload = storeCheck.payload;
     }

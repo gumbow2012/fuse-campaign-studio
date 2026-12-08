@@ -8,6 +8,7 @@ import {
   parseStoreLevelWorld,
   storeLevelAnalysisPrompt,
   storeLevelAvatarPrompt,
+  storeLevelAvatarCheckPrompt,
   storeLevelCheckPrompt,
   storeLevelEndCaption,
   storeLevelHudSentence,
@@ -450,5 +451,62 @@ describe("he cannot already be wearing what he picks up", () => {
   it("tells the analysis not to make that choice in the first place", () => {
     const prompt = storeLevelAnalysisPrompt({ storeName: "B", domain: "b.com", description: "d", productNames: PRODUCTS });
     expect(prompt).toContain("he picks that one up during the level");
+  });
+});
+
+describe("the gate on beat zero", () => {
+  const prompt = () => storeLevelAvatarCheckPrompt(world(), "Beisbol");
+
+  it("names the images in the order the checker sends them", () => {
+    const p = prompt();
+    expect(p.indexOf("LOCKED MODEL SHEET")).toBeLessThan(p.indexOf("GENERATED SHEET"));
+    expect(p.indexOf("GENERATED SHEET")).toBeLessThan(p.indexOf("PRODUCT PHOTOS"));
+  });
+
+  it("rejects any mark that is not on a supplied product photo", () => {
+    // The whole reason this gate exists: RETRO_WORLD_BRANDED_CHARACTER tells all
+    // twenty stills that every mark on the sheet is the customer's own brand.
+    const p = prompt();
+    expect(p).toMatch(/ANY logo, wordmark, slogan,\s*number or lettering that does not appear on a supplied product photo/);
+    expect(p).toContain("including on the shoes");
+  });
+
+  it("demands four distinct views, uncropped", () => {
+    const p = prompt();
+    expect(p).toContain("facing the camera, turned away, and both profiles");
+    expect(p).toContain("fewer than four");
+    expect(p).toContain("two views showing the same side");
+    expect(p).toContain("cropped head or cropped feet");
+  });
+
+  it("holds the character to the locked sheet and the garments to the photos", () => {
+    const p = prompt();
+    expect(p).toContain("same person, face, hair and build as the locked model sheet");
+    expect(p).toContain("a different person or build from the locked model sheet");
+    expect(p).toContain("any garment left plain when its product photo carries artwork");
+  });
+
+  it("restates the outfit by name, so the checker knows what he should be wearing", () => {
+    expect(prompt()).toContain(storeLevelOutfit(world(), "Beisbol"));
+  });
+
+  it("asks for the neutral standing pose, the opposite of what a still wants", () => {
+    expect(prompt()).toContain("stands straight in a neutral pose");
+    // A still fails for exactly this pose; beat zero requires it.
+    expect(storeLevelCheckPrompt(world(), 3, "a", "Beisbol"))
+      .toContain("mid-action, not standing with his arms hanging at his sides");
+  });
+
+  it("keeps the PS2 look and bans the usual escapes", () => {
+    const p = prompt();
+    expect(p).toContain("low-polygon game model");
+    for (const reject of ["photorealistic", "chibi", "raytraced photorealism", "HUD", "warped anatomy"]) {
+      expect(p, reject).toContain(reject);
+    }
+  });
+
+  it("never tells the editing model to count images", () => {
+    expect(prompt()).toContain("Never use image numbers");
+    expect(prompt()).not.toMatch(/image 1\b|image 2\b/i);
   });
 });

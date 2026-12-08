@@ -47,7 +47,7 @@ import { brandDropStillPrompt, brandDropFrameUrls } from "./brand-drop-storyboar
 import { checkBrandDropStill } from "./brand-drop-qa.ts";
 import { STORE_LEVEL_CONTEXT, storeLevelContextForJob } from "./store-level-graph.ts";
 import { storeLevelImageStep } from "./store-level-shots.ts";
-import { checkStoreLevelStill, stillAddress } from "./store-level-qa.ts";
+import { checkStoreLevelFrame, stillAddress } from "./store-level-qa.ts";
 import { probeMp4 as probeBrandDropMp4 } from "./mp4-source-audio-finish.ts";
 import { buildIdentityLockedPrompt } from "./identity-lock.ts";
 import {
@@ -986,7 +986,7 @@ export async function completeAsyncStep(
     const check = await checkBrandDropStill(admin, step, requestId, args.outputUrl);
     if (check.handled) { await finalizeJobIfTerminal(admin, step.job_id); return; }
     if (check.payload) step.output_payload = check.payload;
-    const storeCheck = await checkStoreLevelStill(admin, step, requestId, args.outputUrl);
+    const storeCheck = await checkStoreLevelFrame(admin, step, requestId, args.outputUrl);
     if (storeCheck.handled) { await finalizeJobIfTerminal(admin, step.job_id); return; }
     if (storeCheck.payload) step.output_payload = storeCheck.payload;
   }

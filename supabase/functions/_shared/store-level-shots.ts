@@ -447,6 +447,44 @@ export function storeLevelEdl(): StoreLevelSegment[] {
  * The gate every still must pass before any clip is paid for.
  * Reject list is the rejection history, not a wishlist.
  */
+/**
+ * The gate on beat zero. This sheet becomes reference image 1 on all twenty
+ * stills, and RETRO_WORLD_BRANDED_CHARACTER then tells the model that every
+ * mark on its garments belongs to the brand being filmed. So an invented
+ * wordmark here is not a blemish on one frame: it is copied into all twenty
+ * and presented as the customer's own. That is what this check is for.
+ */
+export function storeLevelAvatarCheckPrompt(world: StoreLevelWorld, brand: string): string {
+  return [
+    "Judge a generated character sheet for a third-person game player model.",
+    "Images in order: 1 LOCKED MODEL SHEET (the authority on who the character is),",
+    "2 GENERATED SHEET, then the supplied PRODUCT PHOTOS.",
+    "Return JSON {pass:boolean,correction:string}. Empty correction when it passes.",
+    "",
+    "PASS only if ALL of these hold in the generated sheet:",
+    "- four views of the SAME man stand in a row: facing the camera, turned away, and both profiles",
+    "- he is the same person, face, hair and build as the locked model sheet",
+    "- every view is full body, head to feet, nothing cropped off the top or bottom",
+    "- he stands straight in a neutral pose on a plain flat backdrop",
+    "- he is dressed head to toe in " + storeLevelOutfit(world, brand),
+    "- each garment matches its supplied product photo in shape, colour and artwork,"
+      + " and the brand's own artwork is present and legible",
+    "- the rendering is a low-polygon game model: faceted geometry, chunky forms, flat lighting",
+    "",
+    // The locked sheet is deliberately blank-garmented, so anything readable that is
+    // not on a product photo was invented by the model on this pass.
+    "REJECT on any of: a different person or build from the locked model sheet; fewer than four",
+    "views, or two views showing the same side; a cropped head or cropped feet; a photorealistic",
+    "person; a chibi, toy, doll or big-headed figure; smooth modern CG or raytraced photorealism;",
+    "any garment left plain when its product photo carries artwork; ANY logo, wordmark, slogan,",
+    "number or lettering that does not appear on a supplied product photo, including on the shoes;",
+    "a busy or scenic backdrop; a HUD; warped anatomy, extra limbs, blur.",
+    "",
+    "A correction must say precisely what to change, naming assets only as: locked model sheet,",
+    "product photo, generated sheet. Never use image numbers; the editing model sees a different order.",
+  ].join(" ");
+}
+
 export function storeLevelCheckPrompt(world: StoreLevelWorld, shotId: number, half: "a" | "b", brand: string): string {
   const shot = STORE_LEVEL_SHOTS.find((s) => s.id === shotId);
   if (!shot) throw new Error("Unknown Store Level shot " + shotId + ".");
