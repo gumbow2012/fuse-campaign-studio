@@ -1898,21 +1898,31 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
             .map(([, value]) => value.url).filter(Boolean);
           if (brandDrop && resolvedImageInputs.length !== 20) throw new Error("All 20 rebranded storyboard frames must finish before animation.");
           if (storeLevel) {
-            // Self-serve: one bad frame means a broken reel, so no clip is paid
-            // for until every frame is finished and has passed its check.
+            // A clip waits on ITS OWN two frames, never on the whole reel.
+            //
+            // The all-20 version of this check did not just waste work, it caused the
+            // failure. A clip becomes ready the moment its own start/end frames resolve,
+            // because that is what the graph edges wire it to. On the first full run
+            // (job d97002e7) clip 01 was ready while eight other stills were still
+            // retrying, reached this line, and THREW — failing the job and killing those
+            // eight in flight. Twelve good stills and all ten clips were lost to two bad
+            // frames in one shot. Scoped to the shot, the condition is one the edges
+            // already guarantee, so it can only fire on a real inconsistency.
+            const shot = Number(node.prompt_config?.store_level_shot);
+            if (!Number.isFinite(shot)) throw new Error(`${node.name} has no Store Level shot number.`);
             const { data: frames, error: framesError } = await admin
               .from("execution_steps")
-              .select("node_id,status,output_payload,nodes!execution_steps_node_id_fkey(node_type)")
+              .select("node_id,status,output_payload")
               .eq("job_id", job.id);
             if (framesError) throw new Error(framesError.message);
             // By shot address, not by node type: the per-brand avatar is an image_gen
             // step too, and counting it made the gate demand a QA verdict for a frame
             // that never gets one — every clip would have thrown here forever.
-            const stills = (frames ?? []).filter((f: any) => stillAddress(f.node_id));
-            if (stills.length !== 20) throw new Error("All 20 Store Level frames must exist before animation.");
-            const unready = stills.filter((f: any) => f.status !== "complete" || f.output_payload?.store_level_qa?.pass !== true);
+            const mine = (frames ?? []).filter((f: any) => stillAddress(f.node_id)?.shot === shot);
+            if (mine.length !== 2) throw new Error(`Shot ${shot} needs both of its frames before animation.`);
+            const unready = mine.filter((f: any) => f.status !== "complete" || f.output_payload?.store_level_qa?.pass !== true);
             if (unready.length) {
-              throw new Error("All 20 Store Level frames must pass the character and brand check before animation; "
+              throw new Error(`Shot ${shot}: both frames must pass the character and brand check before animation; `
                 + unready.length + " have not.");
             }
           }

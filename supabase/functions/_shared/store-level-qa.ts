@@ -29,7 +29,16 @@ type QaStep = {
 };
 
 const KEYS = qaKeys("store_level");
-const MAX_RETRIES = 3;
+/**
+ * Raised from 3 at Kade's call (2026-12-08) once the gate became per-shot.
+ *
+ * Under the old all-20 gate a stubborn frame cost the whole reel, so a bigger budget
+ * mostly bought more attempts at a run that was going to die anyway. Now a frame that
+ * never passes costs only its own clip, so spending more tries on it is worth it — the
+ * two real failures on job d97002e7 were both the player drifting off the sheet (locs
+ * instead of the cap), exactly the kind of drift a resubmit tends to shake off.
+ */
+const MAX_RETRIES = 5;
 
 /** Which shot a step belongs to, or null if it is not a Store Level still. */
 export function stillAddress(nodeId: string): { shot: number; half: "a" | "b" } | null {
