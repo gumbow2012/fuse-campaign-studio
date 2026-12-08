@@ -9,14 +9,14 @@ const B = "22222222-2222-4222-8222-222222222222";
 const graph = () => buildStoreLevelGraph(A, B);
 
 describe("store level graph", () => {
-  it("is 3 inputs + 20 stills + 10 clips", () => {
+  it("is 3 inputs + the per-brand avatar + 20 stills + 10 clips", () => {
     const { nodes } = graph();
     const byType = nodes.reduce<Record<string, number>>((acc, n) => {
       const t = String((n as { node_type: string }).node_type);
       acc[t] = (acc[t] ?? 0) + 1;
       return acc;
     }, {});
-    expect(byType).toEqual({ user_input: 3, image_gen: 20, video_gen: 10 });
+    expect(byType).toEqual({ user_input: 3, image_gen: 21, video_gen: 10 });
   });
 
   it("gives every node a unique id on one version", () => {
@@ -34,11 +34,19 @@ describe("store level graph", () => {
     expect(template.visibility).toBe("admins");
   });
 
-  it("anchors the character sheet on all 20 stills", () => {
+  /**
+   * The locked sheet feeds the avatar, and the AVATAR anchors the stills. The locked one
+   * is a stock man in blank clothes; pointing the stills at it is how the brand's own
+   * garments went missing from the wide frames.
+   */
+  it("anchors the per-brand avatar on all 20 stills, and the locked sheet only on the avatar", () => {
     const { edges } = graph();
     const fromCharacter = edges.filter((e) => (e as { source_node_id: string }).source_node_id === STORE_LEVEL_IDS.character);
-    expect(fromCharacter).toHaveLength(20);
-    for (const e of fromCharacter) {
+    expect(fromCharacter.map((e) => (e as any).target_node_id)).toEqual([STORE_LEVEL_IDS.avatar]);
+
+    const fromAvatar = edges.filter((e) => (e as { source_node_id: string }).source_node_id === STORE_LEVEL_IDS.avatar);
+    expect(fromAvatar).toHaveLength(20);
+    for (const e of fromAvatar) {
       expect((e as { mapping_logic: { target_param: string } }).mapping_logic.target_param).toBe("image_1");
     }
   });

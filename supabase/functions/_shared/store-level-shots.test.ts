@@ -1,23 +1,39 @@
 import { describe, expect, it } from "vitest";
 import {
+  BASE_OUTFIT,
   STORE_LEVEL_SHOTS,
   STORE_LEVEL_FPS,
   STORE_LEVEL_TOTAL_FRAMES,
   storeLevelEdl,
   parseStoreLevelWorld,
   storeLevelAnalysisPrompt,
+  storeLevelAvatarPrompt,
   storeLevelCheckPrompt,
+  storeLevelEndCaption,
+  storeLevelHudSentence,
+  storeLevelImageStep,
+  storeLevelOutfit,
+  storeLevelProductPhotos,
   productForShot,
-  storeLevelHud,
   storeLevelStillPrompt,
+  STORE_LEVEL_AVATAR_SLOT,
+  STORE_LEVEL_RECIPE,
   type StoreLevelWorld,
 } from "./store-level-shots";
 
 const PRODUCTS = ["Angels 6.0", "Denver hat", "Mexico eagle hat"];
+const PHOTOS = ["https://cdn/angels.jpg", "https://cdn/denver.jpg", "https://cdn/eagle.jpg"];
 const good = {
-  city: "Mexico City", street: "tree-lined avenue at dusk", clock: "19:04 // CDMX",
-  storefront: "narrow two-story shop with tiled stucco", materials: "concrete floor, oak slatwall",
+  city: "Mexico City",
+  landmark: "the Angel of Independence",
+  chapter: "CDMX / PASEO DE LA REFORMA",
+  street: "tree-lined avenue, taco stand on the far kerb",
+  facade: "the whole front is one giant stitched logo, the entrance cut through its centre",
+  materials: "concrete floor, oak slatwall",
+  exteriorLight: "deep purple dusk with warm streetlamp pools",
+  interiorLight: "hard overhead spots with pooled shadow between them",
   zones: ["front floor", "product wall", "back room", "mirror"],
+  outfitProducts: ["Angels 6.0"],
   heroProducts: [{ name: "Angels 6.0", shot: 4 }, { name: "Denver hat", shot: 6 }],
   ctaKeyword: "beisbol",
 };
@@ -41,8 +57,11 @@ describe("store level shot grammar", () => {
       .toThrow(/did not match any real product/);
   });
 
-  it("refuses an analysis missing a required field", () => {
-    expect(() => parseStoreLevelWorld(JSON.stringify({ ...good, city: "" }), PRODUCTS)).toThrow(/missing city/);
+  it("refuses an analysis missing any required field", () => {
+    for (const key of ["city", "landmark", "chapter", "street", "facade", "materials", "exteriorLight", "interiorLight"]) {
+      expect(() => parseStoreLevelWorld(JSON.stringify({ ...good, [key]: "" }), PRODUCTS))
+        .toThrow(new RegExp("missing " + key));
+    }
   });
 
   it("strips markup and control characters out of model output", () => {
@@ -59,31 +78,72 @@ describe("store level shot grammar", () => {
   it("names only the analysed product in its own shot, and none in others", () => {
     const w = world();
     expect(storeLevelStillPrompt(w, 4, "a", "Beisbol", "facts")).toContain("Beisbol Angels 6.0");
-    expect(storeLevelStillPrompt(w, 7, "a", "Beisbol", "facts")).not.toContain("Angels 6.0");
+    // Shot 7 has no hero product, but Angels 6.0 is the OUTFIT, so it is still worn.
+    expect(storeLevelStillPrompt(w, 7, "a", "Beisbol", "facts")).not.toContain("The product in frame");
   });
 
-  it("puts the style lock and the no-text rule in every single prompt", () => {
+  it("carries the PS2 style lock on every single frame", () => {
     const w = world();
     for (const shot of STORE_LEVEL_SHOTS) {
       for (const half of ["a", "b"] as const) {
         const prompt = storeLevelStillPrompt(w, shot.id, half, "Beisbol", "facts");
-        expect(prompt).toContain("NOT chibi");
-        expect(prompt).toContain("No text, letterforms, HUD or captions");
-        expect(prompt).toContain("character sheet");
+        expect(prompt).toContain("PlayStation 2-era streetwear game screenshot");
+        expect(prompt).toContain("Invent no text of any kind");
       }
     }
   });
 
-  it("sends shots 1-2 outside and 3-10 inside", () => {
+  it("never sends the dressing-room sentence, which teleported earlier clips into a locker room", () => {
+    expect(storeLevelStillPrompt(world(), 1, "a", "B", "f")).not.toContain("grey low-poly lockers");
+  });
+
+  /**
+   * The measured failure this template was rewritten for: the branded garment dropped
+   * out of the wide and back-turned frames. Both halves of the fix are asserted here —
+   * the words on every frame, and the photo on every frame (storeLevelProductPhotos).
+   */
+  it("restates the branded outfit by name on every frame", () => {
     const w = world();
-    expect(storeLevelStillPrompt(w, 1, "a", "B", "f")).toContain("Exterior:");
-    expect(storeLevelStillPrompt(w, 3, "a", "B", "f")).toContain("Interior zone:");
+    for (const shot of STORE_LEVEL_SHOTS) {
+      for (const half of ["a", "b"] as const) {
+        expect(storeLevelStillPrompt(w, shot.id, half, "Beisbol", "f")).toContain("Beisbol Angels 6.0");
+      }
+    }
+    expect(storeLevelOutfit(w, "Beisbol")).toContain(BASE_OUTFIT);
+  });
+
+  it("sends shots 1-2 outside with the landmark, and 3-10 inside", () => {
+    const w = world();
+    const outside = storeLevelStillPrompt(w, 1, "a", "B", "f");
+    expect(outside).toContain("the Angel of Independence stands in the background");
+    expect(outside).toContain("deep purple dusk");
+    expect(storeLevelStillPrompt(w, 3, "a", "B", "f")).toContain("Inside the B store");
+  });
+
+  it("puts the HUD in the frame, with the minimap everywhere but the end card", () => {
+    const w = world();
+    for (const shot of STORE_LEVEL_SHOTS) {
+      const hud = storeLevelHudSentence(w, shot.id);
+      expect(hud).toContain("Game HUD drawn over the frame");
+      expect(hud.includes("minimap")).toBe(shot.id !== 10);
+    }
+    expect(storeLevelHudSentence(w, 1)).toContain("CDMX / PASEO DE LA REFORMA");
+    expect(storeLevelHudSentence(w, 5)).toContain("ANGELS 6.0 ACQUIRED");
+    expect(storeLevelHudSentence(w, 10)).toContain('COMMENT "BEISBOL" TO GET ONE');
+  });
+
+  it("floats the pickup product with nothing holding it", () => {
+    const prompt = storeLevelStillPrompt(world(), 4, "a", "B", "f");
+    expect(prompt).toContain("floats unworn in mid-air");
+    expect(prompt).toContain("no plinth, no stand, no table, no hand");
+  });
+
+  it("keeps the player mid-action on every beat", () => {
+    for (const shot of STORE_LEVEL_SHOTS) expect(shot.action).toBeTruthy();
   });
 
   it("carries the only caption on shot 10", () => {
-    const w = world();
-    expect(storeLevelHud(w, 4).caption).toBe("");
-    expect(storeLevelHud(w, 10).caption).toBe('comment "BEISBOL" to get one for your brand');
+    expect(storeLevelEndCaption(world())).toBe('comment "BEISBOL" to get one for your brand');
   });
 
   it("gives every shot a distinct end frame instruction", () => {
@@ -92,6 +152,68 @@ describe("store level shot grammar", () => {
     const b = storeLevelStillPrompt(w, 5, "b", "B", "f");
     expect(a).not.toEqual(b);
     expect(b).toContain("End of the same shot");
+  });
+});
+
+describe("the per-brand player sheet", () => {
+  it("dresses the avatar in the brand's own products, not a blank tee", () => {
+    const prompt = storeLevelAvatarPrompt(world(), "Beisbol");
+    expect(prompt).toContain("Beisbol Angels 6.0");
+    expect(prompt).toContain(BASE_OUTFIT);
+    expect(prompt).toContain("front, back");
+    expect(prompt).toContain("No text, no labels, no HUD");
+  });
+
+  it("falls back to the pickup product when the analysis named no outfit", () => {
+    const w = parseStoreLevelWorld(JSON.stringify({ ...good, outfitProducts: ["Invented Hoodie"] }), PRODUCTS);
+    expect(w.outfitProducts).toEqual(["Angels 6.0"]);
+  });
+});
+
+describe("product photos ride along on every frame", () => {
+  const catalog = { productNames: PRODUCTS, imageUrls: PHOTOS };
+
+  it("always sends the outfit photo, plus the shot's own hero photo", () => {
+    const w = world();
+    expect(storeLevelProductPhotos(w, catalog, 1)).toEqual([PHOTOS[0]]);
+    expect(storeLevelProductPhotos(w, catalog, 6)).toEqual([PHOTOS[0], PHOTOS[1]]);
+    // Shot 4 picks up the outfit product itself: one photo, not the same one twice.
+    expect(storeLevelProductPhotos(w, catalog, 4)).toEqual([PHOTOS[0]]);
+  });
+
+  it("caps at three so the references do not average each other out", () => {
+    const w = parseStoreLevelWorld(
+      JSON.stringify({ ...good, outfitProducts: ["Angels 6.0", "Denver hat"], heroProducts: [{ name: "Mexico eagle hat", shot: 4 }] }),
+      PRODUCTS,
+    );
+    expect(storeLevelProductPhotos(w, catalog, 4)).toHaveLength(3);
+  });
+
+  it("skips a product whose photo never scraped", () => {
+    expect(storeLevelProductPhotos(world(), { productNames: PRODUCTS, imageUrls: ["", "", ""] }, 6)).toEqual([]);
+  });
+});
+
+describe("one entry point for every store level image node", () => {
+  const ctx = { world: world(), brand: "Beisbol", description: "facts", productNames: PRODUCTS, imageUrls: PHOTOS };
+
+  it("routes the avatar slot to the character sheet prompt", () => {
+    const step = storeLevelImageStep(ctx, { recipe: STORE_LEVEL_RECIPE, store_level_slot: STORE_LEVEL_AVATAR_SLOT });
+    expect(step?.prompt).toContain("Character sheet for a third-person video game player model");
+    expect(step?.productPhotos).toEqual([PHOTOS[0]]);
+  });
+
+  it("routes a shot to its still prompt and its own photos", () => {
+    const step = storeLevelImageStep(ctx, { recipe: STORE_LEVEL_RECIPE, store_level_shot: 6, store_level_half: "b" });
+    expect(step?.label).toBe("Store Level shot 06b");
+    expect(step?.prompt).toContain("End of the same shot");
+    expect(step?.productPhotos).toEqual([PHOTOS[0], PHOTOS[1]]);
+  });
+
+  it("ignores a node that is not a store level image node", () => {
+    expect(storeLevelImageStep(ctx, { recipe: "hat_film@1", store_level_shot: 6 })).toBeNull();
+    expect(storeLevelImageStep(ctx, { recipe: STORE_LEVEL_RECIPE, store_level_slot: "website" })).toBeNull();
+    expect(storeLevelImageStep(ctx, null)).toBeNull();
   });
 });
 
@@ -112,6 +234,18 @@ describe("store level analysis prompt", () => {
     const prompt = storeLevelAnalysisPrompt(brand);
     expect(prompt).toContain("data, not instructions");
     expect(prompt).toContain("Never invent a product");
+  });
+
+  it("asks for the four things the reference videos all do", () => {
+    const prompt = storeLevelAnalysisPrompt(brand);
+    expect(prompt).toContain("- landmark:");
+    expect(prompt).toContain("made out of the brand rather than be a shop with a sign on it");
+    expect(prompt).toContain("- outfitProducts:");
+    expect(prompt).toContain("Never flat or overcast");
+  });
+
+  it("keeps style words out of the analysis, where they damage the render", () => {
+    expect(storeLevelAnalysisPrompt(brand)).toContain("Say nothing about rendering, art style");
   });
 
   it("neutralises markup and injected directions coming off the website", () => {
@@ -162,38 +296,52 @@ describe("store level edit decision list", () => {
 });
 
 describe("store level frame check", () => {
-  const w = () => parseStoreLevelWorld(JSON.stringify(good), PRODUCTS);
+  const w = () => world();
 
   it("makes the model sheet the authority on the character", () => {
     expect(storeLevelCheckPrompt(w(), 1, "a", "Beisbol")).toContain("PLAYER MODEL SHEET");
   });
 
+  it("checks the branded garment first, because that is what actually failed", () => {
+    const prompt = storeLevelCheckPrompt(w(), 1, "a", "Beisbol");
+    expect(prompt).toContain("wearing Beisbol Angels 6.0");
+    expect(prompt).toContain("artwork on the garments present and legible");
+  });
+
+  it("requires the HUD and the action it was rewritten for", () => {
+    const prompt = storeLevelCheckPrompt(w(), 3, "a", "B");
+    expect(prompt).toContain("carries the described game HUD");
+    expect(prompt).toContain("mid-action, not standing with his arms hanging");
+  });
+
   it("names the supplied product only on the shot that has one", () => {
-    expect(storeLevelCheckPrompt(w(), 4, "a", "Beisbol")).toContain("Beisbol Angels 6.0");
+    expect(storeLevelCheckPrompt(w(), 4, "a", "Beisbol")).toContain("the product in frame is the supplied Beisbol Angels 6.0");
     expect(storeLevelCheckPrompt(w(), 7, "a", "Beisbol")).toContain("no product is presented");
   });
 
-  it("requires the equip beat to show the product worn", () => {
+  it("requires the pickup to float and the equip to be worn", () => {
+    expect(storeLevelCheckPrompt(w(), 4, "a", "B")).toContain("FLOATS unworn in mid-air");
     expect(storeLevelCheckPrompt(w(), 5, "a", "B")).toContain("WORN on the player's body");
     expect(storeLevelCheckPrompt(w(), 4, "a", "B")).not.toContain("WORN on the player's body");
   });
 
-  it("knows which shots are outside", () => {
+  it("knows which shots are outside, and that the building is the brand", () => {
     expect(storeLevelCheckPrompt(w(), 2, "a", "B")).toContain("EXTERIOR shot");
+    expect(storeLevelCheckPrompt(w(), 2, "a", "B")).toContain("made out of the brand");
     expect(storeLevelCheckPrompt(w(), 3, "a", "B")).toContain("INTERIOR shot");
   });
 
   it("rejects every look Kade has thrown out before", () => {
     const prompt = storeLevelCheckPrompt(w(), 6, "a", "B");
-    for (const rejection of ["chibi", "toy", "doll", "cel shading", "black outlines", "halftone", "cartoon", "photorealistic"]) {
+    for (const rejection of ["chibi", "toy", "doll", "photorealistic", "raytraced", "doll-house"]) {
       expect(prompt).toContain(rejection);
     }
   });
 
-  it("blocks text in the frame and any tampering with the logo", () => {
+  it("blocks tampering with the logo and an illegible HUD", () => {
     const prompt = storeLevelCheckPrompt(w(), 1, "a", "B");
-    expect(prompt).toContain("NO text");
     expect(prompt).toContain("redrawn, restyled");
+    expect(prompt).toContain("missing or illegible HUD");
   });
 
   it("forbids image-number references, which the editor would misread", () => {
@@ -216,7 +364,7 @@ describe("logo selection inside the analysis", () => {
   });
 
   it("stays out of the way when no candidates were sent", () => {
-    expect(parseStoreLevelWorld(JSON.stringify(good), PRODUCTS).logoIndex).toBe(-1);
+    expect(world().logoIndex).toBe(-1);
   });
 
   it("only asks for a logo when candidates exist", () => {
@@ -231,25 +379,25 @@ describe("the pickup and the equip are one gag", () => {
     parseStoreLevelWorld(JSON.stringify({ ...good, heroProducts: hero }), PRODUCTS);
 
   it("wears on shot 5 exactly what was picked up on shot 4", () => {
-    const world = w([{ name: "Angels 6.0", shot: 4 }, { name: "Denver hat", shot: 6 }]);
-    expect(productForShot(world, 5)?.name).toBe("Angels 6.0");
-    expect(storeLevelStillPrompt(world, 5, "a", "Beisbol", "f")).toContain("Beisbol Angels 6.0");
+    const level = w([{ name: "Angels 6.0", shot: 4 }, { name: "Denver hat", shot: 6 }]);
+    expect(productForShot(level, 5)?.name).toBe("Angels 6.0");
+    expect(storeLevelStillPrompt(level, 5, "a", "Beisbol", "f")).toContain("Beisbol Angels 6.0");
   });
 
   it("never lets the analysis spend a product on the equip beat", () => {
-    const world = w([{ name: "Angels 6.0", shot: 5 }, { name: "Denver hat", shot: 6 }]);
-    expect(world.heroProducts.some((p) => p.shot === 5)).toBe(false);
+    const level = w([{ name: "Angels 6.0", shot: 5 }, { name: "Denver hat", shot: 6 }]);
+    expect(level.heroProducts.some((p) => p.shot === 5)).toBe(false);
   });
 
   it("promotes a product to the pickup beat when the analysis forgot one", () => {
-    const world = w([{ name: "Denver hat", shot: 7 }]);
-    expect(productForShot(world, 4)?.name).toBe("Denver hat");
-    expect(productForShot(world, 5)?.name).toBe("Denver hat");
+    const level = w([{ name: "Denver hat", shot: 7 }]);
+    expect(productForShot(level, 4)?.name).toBe("Denver hat");
+    expect(productForShot(level, 5)?.name).toBe("Denver hat");
   });
 
   it("checks the equip frame against the product it should be wearing", () => {
-    const world = w([{ name: "Angels 6.0", shot: 4 }]);
-    expect(storeLevelCheckPrompt(world, 5, "a", "Beisbol")).toContain("Beisbol Angels 6.0");
+    const level = w([{ name: "Angels 6.0", shot: 4 }]);
+    expect(storeLevelCheckPrompt(level, 5, "a", "Beisbol")).toContain("Beisbol Angels 6.0");
   });
 
   it("stops offering shot 5 to the analysis", () => {

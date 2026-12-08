@@ -431,23 +431,30 @@ export async function runRetroLoraImage(args: {
   }
 }
 
-export async function submitRetroEquipImageJob(args: {
-  shot: RetroEquipShot;
+/**
+ * Queue one PS2 image on the retro endpoint: style guide first, then the caller's
+ * references. The LOOK lives in the prompt (RETRO_WORLD*) plus that guide image —
+ * the endpoint itself supplies nothing, so a caller that sends neither gets a
+ * generic render. Store Level and Outfit Equip both go through here.
+ */
+export async function submitRetroStyledImageJob(args: {
+  label: string;
+  prompt: string;
   styleGuideUrl: string;
   imageUrls: string[];
   webhookUrl: string;
+  size?: { width: number; height: number };
 }) {
-  if (!args.styleGuideUrl) throw new Error("Retro Outfit Equip needs the approved PS2 style guide");
-  if (args.imageUrls.length !== args.shot.references.length || args.imageUrls.some((url) => !url)) {
-    throw new Error(`Retro Outfit Equip needs all image references for ${args.shot.label}`);
+  if (!args.styleGuideUrl) throw new Error(`${args.label} needs the approved PS2 style guide`);
+  if (!args.imageUrls.length || args.imageUrls.some((url) => !url)) {
+    throw new Error(`${args.label} needs all of its image references`);
   }
-
   try {
     const queued = await fal.queue.submit(RETRO_EQUIP_IMAGE_ENDPOINT, {
       input: {
-        prompt: retroEquipPrompt(args.shot),
+        prompt: args.prompt,
         image_urls: [args.styleGuideUrl, ...args.imageUrls],
-        image_size: RETRO_EQUIP_SIZE,
+        image_size: args.size ?? RETRO_EQUIP_SIZE,
         quality: "high",
         output_format: "png",
       },
@@ -456,8 +463,26 @@ export async function submitRetroEquipImageJob(args: {
     if (!queued.request_id) throw new Error("Missing provider request ID");
     return queued.request_id;
   } catch (error) {
-    throw new Error(describeFalError(error, "Retro Outfit Equip image queue submit failed"));
+    throw new Error(describeFalError(error, `${args.label} image queue submit failed`));
   }
+}
+
+export function submitRetroEquipImageJob(args: {
+  shot: RetroEquipShot;
+  styleGuideUrl: string;
+  imageUrls: string[];
+  webhookUrl: string;
+}) {
+  if (args.imageUrls.length !== args.shot.references.length) {
+    throw new Error(`Retro Outfit Equip needs all image references for ${args.shot.label}`);
+  }
+  return submitRetroStyledImageJob({
+    label: "Retro Outfit Equip",
+    prompt: retroEquipPrompt(args.shot),
+    styleGuideUrl: args.styleGuideUrl,
+    imageUrls: args.imageUrls,
+    webhookUrl: args.webhookUrl,
+  });
 }
 
 export async function runImageEdit(

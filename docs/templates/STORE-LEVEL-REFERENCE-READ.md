@@ -115,9 +115,12 @@ Long corridor, long street, store interior receding. Depth, never flat elevation
 
 ## What changes in the template
 
-- **Drop the hand-written style block entirely.** `retro-ps2` supplies it. Send scene + HUD only; style words fight the look and get mangled by `stripConflicts`.
-  low-poly forms, simple faces, flat materials, third-person game camera, clean
-  modern render at full resolution.
+- **Drop the hand-written style block, send the LOCKED one.** Correction to the
+  first draft of this doc: `retro-ps2` is an endpoint, not a stylist. The look is
+  the locked style text (`RETRO_WORLD*` in `retro-equip-graph.ts`) plus the
+  approved anchor frame as reference 1 — the Studio wraps a user's words in it,
+  but a template that goes through the executor has to send it itself. So Store
+  Level sends a derived variant and writes no style words of its own.
 - **`retro-ps2` is the still model.** Not nano-banana-pro. Caveat: it outputs 720x1280 at 9:16, so a 1080-wide deliverable needs an upscale step.
 - **Delete the "no HUD" sentence from all 20 prompts.** Put the HUD in the frame:
   per-beat prompt text for the enter prompt, pickup prompt, acquired toast,
@@ -130,3 +133,41 @@ Long corridor, long street, store interior receding. Depth, never flat elevation
   the building (wrap / monogram / oversized product / mural / material).
 - **Hero product beat: floating, rotating, unworn, over a glowing ring.**
 - **Every beat gets an explicit action verb and an explicit light condition.**
+
+## What actually shipped (2026-12-08)
+
+Code, with the reasons that are not obvious from it:
+
+- **`RETRO_WORLD_BRANDED_CHARACTER`** (new, in `retro-equip-graph.ts`). The full
+  style lock minus two sentences: the dressing-room one (ROOM_SENTENCE_INDEX —
+  the scene is the brand's own city) and `WORLD_PARTS[6]`, which tells the model
+  that any logo on the character reference's clothing "belongs to a different
+  brand: leave every one of them out." True for Outfit Equip, where the character
+  is a stock person. On Store Level that sentence deletes the artwork we are
+  selling — and it was measured doing exactly that, on two of three test frames.
+  Replaced with the positive version: the sheet's garments ARE the brand's, keep
+  every mark. The avatar sheet itself still uses `RETRO_WORLD_STYLE_ONLY`, where
+  the strip-the-logos sentence is correct (its character is the stock man).
+- **The product photo now rides along on every frame.** `storeLevelProductPhotos`
+  attaches the outfit photos to all 20 stills plus the shot's own hero photo,
+  capped at three. The first pass described the branded garment in words and
+  attached no photo of it; it held on close-ups and vanished on the wide and
+  back-turned frames. A described garment is a suggestion.
+- **Beat zero avatar node** (`STORE_LEVEL_IDS.avatar`). The locked sheet feeds it,
+  it feeds all 20 stills. This also makes the QA gate coherent: "wearing the
+  brand's artwork, matching the model sheet" was unanswerable while the model
+  sheet wore blank clothes.
+- **The clip gate counted node types.** With a 21st image node it demanded a QA
+  verdict for the avatar, which never gets one, so every clip would have thrown
+  "All 20 Store Level frames must exist" forever. Now counted by shot address.
+- **`submitRetroStyledImageJob`** in `fal.ts`: the generic queue-to-webhook submit
+  on the retro endpoint. `submitRetroEquipImageJob` delegates to it. The QA
+  resubmit goes through it too — a retry on the plain image model came back
+  off-style and failed the very gate that ordered it.
+
+Still open: the stills render 720x1280 and the reel is 1080x1920, so an upscale
+step is owed. The avatar frame itself is not QA'd (one bad sheet poisons twenty
+frames; the stills' gate catches the consequence, not the cause). The HUD is
+drawn by the model rather than composited like `retro-equip-hud.ts` does — if the
+lettering garbles in testing, that compositor is the upgrade path, not a prompt
+reword.

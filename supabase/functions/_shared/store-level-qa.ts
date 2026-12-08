@@ -11,7 +11,8 @@
  */
 import { GoogleGenAI } from "npm:@google/genai";
 import { resolveExecutionUrls } from "./asset-access.ts";
-import { submitImageJob } from "./fal.ts";
+import { submitRetroStyledImageJob } from "./fal.ts";
+import { getRetroEquipStyleGuide } from "./retro-equip-guide.ts";
 import { claimHeld, decideAfterVerdict, parseQaVerdict, qaKeys } from "./qa-claim.ts";
 import { STORE_LEVEL_CONTEXT, stillId, type StoreLevelContext } from "./store-level-graph.ts";
 import { STORE_LEVEL_RECIPE, STORE_LEVEL_SHOTS, storeLevelCheckPrompt, storeLevelStillPrompt } from "./store-level-shots.ts";
@@ -79,10 +80,13 @@ export async function checkStoreLevelStill(
   try {
     const product = context.world.heroProducts.find((p) => p.shot === address.shot);
     const productUrl = product ? context.imageUrls[context.productNames.indexOf(product.name)] : undefined;
+    // Exactly what the frame was generated from: avatar sheet, logo, product photos,
+    // and the start frame on a "b" half. The resubmit must send the same set.
+    const sent = Array.isArray(step.input_payload?.image_urls)
+      ? (step.input_payload!.image_urls as unknown[]).map(String).filter(Boolean)
+      : [];
     const refs = [
-      step.input_payload?.image_urls && Array.isArray(step.input_payload.image_urls)
-        ? String((step.input_payload.image_urls as unknown[])[0])
-        : "",
+      sent[0] ?? "",
       context.logo,
       outputUrl,
       ...(productUrl ? [productUrl] : []),
@@ -131,10 +135,13 @@ export async function checkStoreLevelStill(
 
     const retryPrompt = storeLevelStillPrompt(context.world, address.shot, address.half, context.brand, context.description)
       + " ALL REQUIRED CORRECTIONS (retain every one): " + decision.corrections.join(" | ");
-    const next = await submitImageJob({
+    // Same endpoint and same style guide as the first attempt. A retry through the plain
+    // image model would come back off-style and fail this very gate again.
+    const next = await submitRetroStyledImageJob({
+      label: "Store Level shot " + label,
       prompt: retryPrompt,
-      imageUrls: await resolveExecutionUrls(admin, refs.slice(0, 2)) as string[],
-      aspectRatio: "9:16", resolution: "2K",
+      styleGuideUrl: await getRetroEquipStyleGuide(admin),
+      imageUrls: await resolveExecutionUrls(admin, sent.length ? sent : refs.slice(0, 2)) as string[],
       webhookUrl: Deno.env.get("SUPABASE_URL") + "/functions/v1/fal-webhook?jobId="
         + encodeURIComponent(step.job_id) + "&stepId=" + encodeURIComponent(step.id),
     });

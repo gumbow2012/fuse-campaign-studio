@@ -18,6 +18,7 @@ import {
   normalizeVideoDuration,
   submitImageJob,
   submitRetroEquipImageJob,
+  submitRetroStyledImageJob,
   RETRO_EQUIP_IMAGE_ENDPOINT,
   submitVideoJob,
   submitKlingVideoEditJob,
@@ -45,8 +46,8 @@ import { BRAND_DROP_IDS, BRAND_DROP_RECIPE, brandDropContextForJob } from "./bra
 import { brandDropStillPrompt, brandDropFrameUrls } from "./brand-drop-storyboard.ts";
 import { checkBrandDropStill } from "./brand-drop-qa.ts";
 import { STORE_LEVEL_CONTEXT, storeLevelContextForJob } from "./store-level-graph.ts";
-import { storeLevelStillPrompt } from "./store-level-shots.ts";
-import { checkStoreLevelStill } from "./store-level-qa.ts";
+import { storeLevelImageStep } from "./store-level-shots.ts";
+import { checkStoreLevelStill, stillAddress } from "./store-level-qa.ts";
 import { probeMp4 as probeBrandDropMp4 } from "./mp4-source-audio-finish.ts";
 import { buildIdentityLockedPrompt } from "./identity-lock.ts";
 import {
@@ -1665,7 +1666,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           provider: "fal",
           provider_model: node.node_type === "video_gen"
             ? getVideoModel(node.prompt_config?.video_model).endpointId
-            : retroShot ? RETRO_EQUIP_IMAGE_ENDPOINT : IMAGE_MODEL,
+            : (retroShot || storeLevel) ? RETRO_EQUIP_IMAGE_ENDPOINT : IMAGE_MODEL,
           input_payload: Object.fromEntries(
             orderedParamEntries.map(([key, value]) => [key, value.url]),
           ),
@@ -1680,10 +1681,9 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           const hatStill = hatFilmPrompt(hatFilm, node as any);
           const hatCorrection = hatStill ? await hatFilmCorrection(admin, job.id, (node as any).prompt_config?.hat_film_shot) : null;
           const brandStill = brandDrop ? brandDropStillPrompt(brandDrop, Number(node.prompt_config?.brand_drop_shot)) : null;
-          const storeStill = storeLevel
-            ? storeLevelStillPrompt(storeLevel.world, Number(node.prompt_config?.store_level_shot),
-                node.prompt_config?.store_level_half === "b" ? "b" : "a", storeLevel.brand, storeLevel.description)
-            : null;
+          // Store Level: one helper decides the prompt AND which product photos ride along.
+          const storeStep = storeLevel ? storeLevelImageStep(storeLevel, node.prompt_config) : null;
+          const storeStill = storeStep?.prompt ?? null;
           const retroWords = Array.isArray(step.output_payload?.retro_lettering_words)
             ? (step.output_payload!.retro_lettering_words as unknown[]).filter((w): w is string => typeof w === "string")
             : [];
@@ -1697,7 +1697,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
             .map(([, value]) => value.url)
             .filter(Boolean);
           if (brandStill && !orderedInputs[0]) throw new Error("Fixed storyboard reference is missing.");
-          const effectiveInputs = (retroShot ? orderedInputs : null) ?? (storeStill ? orderedInputs : null) ?? (brandStill && brandDrop ? [orderedInputs[0], ...brandDrop.imageUrls] : null) ?? hatFilmStillInputs(hatFilm, node as any, nodes as any, (id) => resolved.get(id)?.url) ??
+          const effectiveInputs = (retroShot ? orderedInputs : null) ?? (storeStep ? [...orderedInputs, ...storeStep.productPhotos] : null) ?? (brandStill && brandDrop ? [orderedInputs[0], ...brandDrop.imageUrls] : null) ?? hatFilmStillInputs(hatFilm, node as any, nodes as any, (id) => resolved.get(id)?.url) ??
             (referenceAsset ? [referenceAsset.url, ...orderedInputs] : orderedInputs);
 
           if (!prompt) {
@@ -1717,7 +1717,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
             continue;
           }
 
-          const costEstimate = await getStepCostEstimate(retroShot ? RETRO_EQUIP_IMAGE_ENDPOINT : IMAGE_MODEL, node.prompt_config);
+          const costEstimate = await getStepCostEstimate(retroShot || storeStep ? RETRO_EQUIP_IMAGE_ENDPOINT : IMAGE_MODEL, node.prompt_config);
 
           if (!effectiveInputs.length) {
             throw new Error(
@@ -1753,6 +1753,16 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
               imageUrls: imageRequest.imageUrls,
               webhookUrl: imageRequest.webhookUrl,
             })
+            // The PS2 look is the locked style text plus the anchor frame as reference 1.
+            // Sent through submitImageJob instead, Store Level renders as a modern 3D ad.
+            : storeStep
+            ? await submitRetroStyledImageJob({
+              label: storeStep.label,
+              prompt: storeStep.prompt,
+              styleGuideUrl: retroGuideUrl ??= await getRetroEquipStyleGuide(admin),
+              imageUrls: imageRequest.imageUrls,
+              webhookUrl: imageRequest.webhookUrl,
+            })
             : await submitImageJob({
               ...imageRequest,
               aspectRatio: String(node.prompt_config?.aspect_ratio ?? "9:16"),
@@ -1779,7 +1789,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
               },
             })
             .eq("id", step.id);
-          await (retroShot ? recordSubmission.eq("status", "running") : recordSubmission);
+          await (retroShot || storeStep ? recordSubmission.eq("status", "running") : recordSubmission);
 
           step.provider_request_id = requestId;
         } catch (error) {
@@ -1895,7 +1905,10 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
               .select("node_id,status,output_payload,nodes!execution_steps_node_id_fkey(node_type)")
               .eq("job_id", job.id);
             if (framesError) throw new Error(framesError.message);
-            const stills = (frames ?? []).filter((f: any) => f.nodes?.node_type === "image_gen");
+            // By shot address, not by node type: the per-brand avatar is an image_gen
+            // step too, and counting it made the gate demand a QA verdict for a frame
+            // that never gets one — every clip would have thrown here forever.
+            const stills = (frames ?? []).filter((f: any) => stillAddress(f.node_id));
             if (stills.length !== 20) throw new Error("All 20 Store Level frames must exist before animation.");
             const unready = stills.filter((f: any) => f.status !== "complete" || f.output_payload?.store_level_qa?.pass !== true);
             if (unready.length) {

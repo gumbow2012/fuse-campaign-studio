@@ -10,7 +10,13 @@
  * PRIMAL VISION). Kling accepted the same frames every time.
  */
 import { normalizeTargetUrl } from "./brand-import.ts";
-import { STORE_LEVEL_RECIPE, STORE_LEVEL_SHOTS, type StoreLevelWorld } from "./store-level-shots.ts";
+import {
+  STORE_LEVEL_AVATAR_SLOT,
+  STORE_LEVEL_IMAGE_MODEL,
+  STORE_LEVEL_RECIPE,
+  STORE_LEVEL_SHOTS,
+  type StoreLevelWorld,
+} from "./store-level-shots.ts";
 
 export const STORE_LEVEL_CONTEXT = "__store_level_context";
 export const STORE_LEVEL_TEMPLATE = "7c1e3a90-5d22-4f81-9a63-0b7d41e55001";
@@ -19,6 +25,8 @@ export const STORE_LEVEL_IDS = {
   website: "7c1e3a90-5d22-4f81-9a63-0b7d41e55003",
   character: "7c1e3a90-5d22-4f81-9a63-0b7d41e55004",
   logo: "7c1e3a90-5d22-4f81-9a63-0b7d41e55005",
+  /** Beat zero: the per-brand player sheet generated from the locked one. */
+  avatar: "7c1e3a90-5d22-4f81-9a63-0b7d41e55006",
 };
 
 /** `a` = start frame, `b` = end frame. */
@@ -102,6 +110,21 @@ export function buildStoreLevelGraph(characterAssetId: string, logoAssetId: stri
       node_type: "user_input", model_id: null, default_asset_id: logoAssetId,
       prompt_config: { recipe: STORE_LEVEL_RECIPE, editor_mode: "reference", editor_expected: "image", asset_type: "image", required: false },
     },
+    /**
+     * Beat zero. The locked sheet is a stock man in blank clothes; this redresses him in
+     * the customer's own products once, and all 20 stills then reference THIS. Without it
+     * every frame argues with a model sheet that is wearing the wrong thing, and the QA
+     * gate's "matching the model sheet" has nothing to match.
+     */
+    {
+      id: STORE_LEVEL_IDS.avatar, version_id: STORE_LEVEL_VERSION, name: "Player model sheet · this brand",
+      node_type: "image_gen", model_id: null, default_asset_id: null,
+      prompt_config: {
+        recipe: STORE_LEVEL_RECIPE, store_level_slot: STORE_LEVEL_AVATAR_SLOT,
+        prompt: "Generated per run from the store analysis.",
+        image_model: STORE_LEVEL_IMAGE_MODEL, aspect_ratio: "9:16", output_exposed: false,
+      },
+    },
   ];
 
   const edges: Record<string, unknown>[] = [];
@@ -113,6 +136,8 @@ export function buildStoreLevelGraph(characterAssetId: string, logoAssetId: stri
       mapping_logic: { target_param: param, edge_order: order }, condition_logic: null,
     });
 
+  connect(STORE_LEVEL_IDS.character, STORE_LEVEL_IDS.avatar, "image_1", 1);
+
   for (const shot of STORE_LEVEL_SHOTS) {
     for (const half of ["a", "b"] as const) {
       const id = stillId(shot.id, half);
@@ -123,11 +148,14 @@ export function buildStoreLevelGraph(characterAssetId: string, logoAssetId: stri
         prompt_config: {
           recipe: STORE_LEVEL_RECIPE, store_level_shot: shot.id, store_level_half: half,
           prompt: "Generated per run from the store analysis.",
-          aspect_ratio: "9:16", resolution: "2K", output_exposed: false,
+          // retro-ps2 is the look. It renders 720x1280 at 9:16 and supplies its own
+          // style block, which is why the prompts carry no style words at all.
+          image_model: STORE_LEVEL_IMAGE_MODEL,
+          aspect_ratio: "9:16", output_exposed: false,
         },
       });
-      // Character sheet first: it is the identity anchor on every single frame.
-      connect(STORE_LEVEL_IDS.character, id, "image_1", 1);
+      // Per-brand player sheet first: it is the identity anchor on every single frame.
+      connect(STORE_LEVEL_IDS.avatar, id, "image_1", 1);
       connect(STORE_LEVEL_IDS.logo, id, "image_2", 2);
     }
     // End frame also sees its own start frame, so the pair stays in one room.

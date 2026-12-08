@@ -188,6 +188,39 @@ export const RETRO_WORLD_ANCHOR_ONLY = [
 
 
 /**
+ * The style lock for a call whose character reference IS wearing the brand being filmed —
+ * Store Level, where the player's model sheet was itself generated from the customer's own
+ * product photos.
+ *
+ * Why it cannot use RETRO_WORLD or RETRO_WORLD_STYLE_ONLY: WORLD_PARTS[6] opens by telling the
+ * model that any logo on the character reference's clothing "belongs to a different brand:
+ * leave every one of them out and render those surfaces plain." That sentence is correct for
+ * Outfit Equip, where the character is a stock person whose own shirt is somebody else's. On
+ * Store Level it is an instruction to delete exactly the artwork we are selling, and it was
+ * measured doing so: branded garments dropped out of two of three test frames while the same
+ * sheet held on close-ups.
+ *
+ * Same move the rest of this file keeps arriving at — do not argue with the sentence, replace
+ * it with the positive version that is true on this path. Also drops the dressing-room sentence
+ * (ROOM_SENTENCE_INDEX): the scene comes from the brand's own city, not from a locker room.
+ */
+const BRANDED_CHARACTER =
+  "The supplied character sheet is the player's own model sheet. It supplies his body, face, " +
+  "hair, skin, build, pose AND his clothing. Every logo, graphic and word printed on the " +
+  "garments it shows belongs to the brand being filmed: keep all of them, drawn exactly as they " +
+  "appear there and on the supplied product photos. No other brand mark and no wording that is " +
+  "not on those supplied images appears anywhere in the picture. Invent no text of any kind.";
+
+export const RETRO_WORLD_BRANDED_CHARACTER = [
+  WORLD_PARTS[0],
+  WORLD_PARTS[1],
+  WORLD_PARTS[2],
+  WORLD_PARTS[4],
+  WORLD_PARTS[5],
+  BRANDED_CHARACTER,
+].join(" ");
+
+/**
  * The style lock for a call that sends NO images at all — Poly 2.5 text-to-video.
  *
  * MEASURED 2026-12-06. Four of eight bare-prompt clips came back off-style (voxel, untextured
