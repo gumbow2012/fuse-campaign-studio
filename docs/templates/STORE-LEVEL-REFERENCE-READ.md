@@ -4,20 +4,45 @@ Read off 10 reference frames Kade supplied 2026-12-08: Chrome Hearts (interior +
 Miami courtyard x2), Godspeed Miami, Warren Lotas (exterior + pickup), Supreme x LV
 London, BAPE Harajuku, Corteiz x Nike Tokyo, BAPE x Gentle Monster.
 
-## Correction to the 2026-12-08 test report
+## Two targets, not one — corrected twice on 2026-12-08
 
-I reported the render as the failure and proposed `retro-ps2`. Wrong on both counts.
+I got this wrong in both directions before landing it. Recording both so nobody
+repeats either.
 
-None of the 10 references are degraded. No 480-line framebuffer, no texture
-compression, no jaggies, no dithering. They are CLEAN modern high-res renders. The
-"PS2" is **art direction** — blocky hands, simple faces, flat materials, third-person
-game camera, chunky silhouettes — not image degradation.
+**Wrong #1.** After the first test I called the PS2 render the failure and
+proposed switching the still model to `retro-ps2`.
 
-`retro-ps2` pushes AWAY from the target, not toward it. The nano-banana-pro frames
-were closer. The failure was never the renderer; it was that the frames are empty.
+**Wrong #2.** Kade then supplied 10 frames from the videos he wants to match.
+None are degraded, so I reversed: said `retro-ps2` was wrong, kept
+nano-banana-pro, and shipped a v2 pass. v2 got the structure right and the
+rendering badly wrong — flat, bright, sterile, reads like a mobile game.
 
-Verified separately: retro-ps2 does NOT leak the anchor character or the anchor's
-dressing room. That question is closed, the answer is just no longer load-bearing.
+**What was actually true.** There are TWO reference sets and they carry
+different things:
+
+| Set | Carries | Looks like |
+|---|---|---|
+| The 10 brand videos (Corteiz, Godspeed, Supreme x LV, Warren Lotas, BAPE) | the **structure** — brand-as-architecture, named landmark, in-frame HUD, floating product, action pose | clean modern render |
+| The Retro Engine showcase (lowrider/taqueria, 2am laundromat, desert road, swap meet) | the **rendering** — deep purple skies, warm bloom on every light source, real texture grain, chunky confident polys, haze, heavy contrast | our own `retro-ps2` |
+
+The template is **both**: `retro-ps2` rendering carrying the v2 level structure.
+Verified on three beats (v3) — exterior, pickup, equip — and the style matches
+the showcase set.
+
+So `retro-ps2` IS the still model. Do not re-litigate this without putting the
+candidate frames beside the showcase images.
+
+Two things that matter when prompting it:
+- **Send no style words at all.** It supplies the whole style block. "Rendered
+  clean and sharp", "no film grain", "no pixelation" actively fight the look
+  that makes these good. Scene + HUD only.
+- **`stripConflicts` strips its target word wherever it appears, negation
+  included.** A prompt carrying its own negative list comes out as word salad
+  ("no PBR" -> "no,"; "no 8-bit pixel art" -> "no."). Another reason to send no
+  style words — and a real defect in the stripper for any caller that does.
+
+Separately verified: `retro-ps2` does NOT leak the anchor character or the
+anchor dressing room through a supplied character sheet. That question is closed.
 
 ## Frame-by-frame
 
@@ -90,10 +115,10 @@ Long corridor, long street, store interior receding. Depth, never flat elevation
 
 ## What changes in the template
 
-- **Drop the degradation paragraph.** Replace with art-direction terms only: blocky
+- **Drop the hand-written style block entirely.** `retro-ps2` supplies it. Send scene + HUD only; style words fight the look and get mangled by `stripConflicts`.
   low-poly forms, simple faces, flat materials, third-person game camera, clean
   modern render at full resolution.
-- **Drop `retro-ps2` as a candidate.** Stay on nano-banana-pro.
+- **`retro-ps2` is the still model.** Not nano-banana-pro. Caveat: it outputs 720x1280 at 9:16, so a 1080-wide deliverable needs an upscale step.
 - **Delete the "no HUD" sentence from all 20 prompts.** Put the HUD in the frame:
   per-beat prompt text for the enter prompt, pickup prompt, acquired toast,
   inventory row, minimap, chapter card.
