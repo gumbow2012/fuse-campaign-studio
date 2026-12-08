@@ -141,8 +141,19 @@ export const PICKUP_SHOT = 4;
 export const productForShot = (world: StoreLevelWorld, shotId: number) =>
   world.heroProducts.find((p) => p.shot === (shotId === EQUIP_SHOT ? PICKUP_SHOT : shotId));
 
-const clamp = (value: unknown, max: number) =>
-  String(value ?? "").replace(/<[^>]*>/g, " ").replace(/[^\p{L}\p{N} ,.'&/:-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max);
+/**
+ * Cuts on a word boundary, not mid-word. The facade is one long sentence by design
+ * and a raw slice(0, 240) left a live test prompt reading "the entrance cut through
+ * the centre of the front" — the model then invented the rest.
+ */
+const clamp = (value: unknown, max: number) => {
+  const clean = String(value ?? "").replace(/<[^>]*>/g, " ")
+    .replace(/[^\p{L}\p{N} ,.'&/:-]/gu, " ").replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return (space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[ ,.:\/-]+$/, "");
+};
 
 /** The analysis model's output is untrusted. Shape it or refuse it. */
 export function parseStoreLevelWorld(
@@ -182,7 +193,7 @@ export function parseStoreLevelWorld(
     landmark: clamp(raw.landmark, 100),
     chapter: clamp(raw.chapter, 48).toUpperCase(),
     street: clamp(raw.street, 200),
-    facade: clamp(raw.facade, 240),
+    facade: clamp(raw.facade, 320),
     materials: clamp(raw.materials, 160),
     exteriorLight: clamp(raw.exteriorLight, 120),
     interiorLight: clamp(raw.interiorLight, 120),

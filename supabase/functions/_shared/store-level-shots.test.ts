@@ -406,3 +406,25 @@ describe("the pickup and the equip are one gag", () => {
     expect(prompt).toContain("never assign a product to shot 5");
   });
 });
+
+describe("clamping the analysis output", () => {
+  it("cuts on a word boundary, not mid-word", () => {
+    const long = "the whole front of the building is one giant stitched baseball-cap crown in navy wool, "
+      + "its six panels rising four storeys with the curved brim cantilevered out over the pavement as an "
+      + "awning, the entrance cut through the centre of the front panel beneath an oversized squatcher "
+      + "button, and the whole crown is stitched in visible navy thread with the brand's eagle embroidered "
+      + "across the front panel at four storeys tall";
+    expect(long.length).toBeGreaterThan(320);
+    const w = parseStoreLevelWorld(JSON.stringify({ ...good, facade: long }), PRODUCTS);
+    expect(w.facade.length).toBeLessThanOrEqual(320);
+    // The old raw slice(0, 240) left a live test prompt reading "...cut through the
+    // centre of the front" and the model invented the rest of the sentence.
+    expect(long.startsWith(w.facade)).toBe(true);
+    expect(long[w.facade.length]).toMatch(/[\s,]/);
+  });
+
+  it("still clamps a field that is nothing but one giant word", () => {
+    const w = parseStoreLevelWorld(JSON.stringify({ ...good, city: "a".repeat(200) }), PRODUCTS);
+    expect(w.city).toBe("a".repeat(60));
+  });
+});
