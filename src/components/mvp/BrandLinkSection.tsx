@@ -94,7 +94,13 @@ export default function BrandLinkSection() {
       label: importSourceLabel(found),
     });
     track("home_brand_import_continue", { surface: "home_brand_link", products: found.counts.products });
-    navigate("/app/brand");
+    /**
+     * /app/brand is the brand WORKSPACE dashboard and never reads the stash, so sending
+     * people there silently threw the whole import away and showed them whichever brand
+     * happened to be active. /app/brand/onboarding is the only page that calls
+     * takeBrandImport(); with no ?brand= param it starts a fresh brand prefilled from it.
+     */
+    navigate("/app/brand/onboarding");
   };
 
   const logo = found?.logoCandidates[0] ?? found?.faviconUrl ?? null;
