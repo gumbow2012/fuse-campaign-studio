@@ -179,25 +179,3 @@ export async function signDeepDisplayUrls<T>(
 
   return value;
 }
-
-/**
- * Trust boundary for template seeds: the caller hands us a URL and we are about
- * to pin it to a template every customer run will reference. It must be an
- * image the caller themselves uploaded.
- *
- * Returns the object path, or null when the ref is not the caller's own upload.
- * Rejects traversal and backslashes outright rather than normalizing them — a
- * seed has no reason to accept a clever path. Order matters: extractFuseAssetPath
- * decodes the ref first, so %2E%2E%2F is already ../ by the time the segment
- * check runs.
- */
-export function ownRunInputImagePath(ref: unknown, userId: string): string | null {
-  if (!userId) return null;
-  const path = extractFuseAssetPath(typeof ref === "string" ? ref : null);
-  if (!path) return null;
-  if (!path.startsWith(`${userId}/run-inputs/`)) return null;
-  if (path.split("/").some((part) => !part || part === "." || part === "..")) return null;
-  if (/[%?\\]/.test(path)) return null;
-  if (!/\.(png|jpg|jpeg|webp)$/i.test(path)) return null;
-  return path;
-}
