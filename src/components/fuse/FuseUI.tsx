@@ -90,7 +90,9 @@ export function SegmentedControl<T extends string>({
             title={option.title}
             onClick={() => onChange(option.value)}
             className={cn(
-              "flex items-center gap-2 rounded-lg font-display font-semibold tracking-[0.03em] transition-all duration-200",
+              // The coarse-pointer floor is touch only — a finger needs ~44px and these
+              // chips were ~34px tall. Mouse sizing is untouched, so no desktop reflow.
+              "flex items-center gap-2 rounded-lg font-display font-semibold tracking-[0.03em] transition-all duration-200 [@media(pointer:coarse)]:min-h-[44px]",
               size === "sm" ? "px-3 py-1.5 text-[12px]" : "px-4 py-2 text-[14px]",
               active
                 ? "border border-[hsl(var(--electric-blue)/0.6)] bg-[hsl(var(--electric-blue)/0.14)] text-[hsl(var(--electric-cyan))] shadow-[0_0_18px_-6px_hsl(var(--electric-blue)/0.8)]"

@@ -2227,22 +2227,35 @@ export default function GenerationStudio(
         path={isMadden ? "/maddenai/create" : "/app/lab/studio"}
       />
 
-      <div className="mx-auto w-full max-w-[1600px] px-4 py-10 sm:px-6">
-        <header className="mb-9 space-y-3">
+      <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-10">
+        {/*
+          On a 390px phone the old header (py-10, 36px title wrapping to two lines, subtitle)
+          spent 336px — 40% of the first screen — before the Engine panel. Measured 2026-12-07.
+          Desktop keeps the full treatment from `sm:` up; only the phone gets the trim.
+        */}
+        <header className="mb-6 space-y-2 sm:mb-9 sm:space-y-3">
           <p className="font-display text-[12px] font-semibold tracking-[0.16em] text-[hsl(var(--electric-cyan))]">
             {isMadden ? "MADDEN AI / IMAGE & VIDEO" : "FUSE LAB / GENERATION STUDIO"}
           </p>
-          <h1 className="font-display text-[36px] font-bold leading-[1.05] tracking-[0.01em] text-foreground sm:text-[44px]">
+          <h1 className="font-display text-[27px] font-bold leading-[1.05] tracking-[0.01em] text-foreground sm:text-[44px]">
             Generation Studio
           </h1>
-          <p className="max-w-2xl text-[16px] leading-relaxed text-muted-foreground">
+          <p className="max-w-2xl text-[14px] leading-relaxed text-muted-foreground sm:text-[16px]">
             {isVideo
               ? "Build cinematic motion from your references."
               : "Build the shot. Stack your references. Generate."}
           </p>
         </header>
 
-        <div className="grid gap-8 lg:grid-cols-[420px_minmax(0,1fr)] xl:grid-cols-[460px_minmax(0,1fr)]">
+        {/*
+          `[&>*]:min-w-0` is load-bearing on phones. A grid item's default `min-width: auto`
+          refuses to shrink below its content's min-content width, and the settings chip row
+          below is `overflow-x-auto` with ~480px of chips in it. Without this, both columns
+          measured 473px inside a 390px viewport and the whole PAGE scrolled sideways — the
+          `minmax(0,1fr)` on the lg/xl templates only fixed it from `lg:` up, which is why it
+          never showed on a desktop. Measured on fuse-us.com 2026-12-07: 473px -> 358px.
+        */}
+        <div className="grid gap-8 [&>*]:min-w-0 lg:grid-cols-[420px_minmax(0,1fr)] xl:grid-cols-[460px_minmax(0,1fr)]">
           {/* LEFT: control panel */}
           <aside
             ref={composerRef}
