@@ -31,6 +31,7 @@ import {
   Images,
   Loader2,
   Minus,
+  SlidersHorizontal,
   Plus,
   RefreshCw,
   Sparkles,
@@ -358,6 +359,13 @@ const MODEL_GROUPS: { title: string; models: StudioModel[] }[] = [
  * the model record says when it shipped, and inferring "new" from array order would
  * relabel every model the next time someone reorders the list. Prune it by hand.
  */
+/** Grid density for the v2 gallery. Static class strings — `grid-cols-${n}` is dropped by Tailwind. */
+const GRID_ZOOM_LEVELS = [
+  { label: "Large", cols: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" },
+  { label: "Medium", cols: "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6" },
+  { label: "Small", cols: "grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10" },
+] as const;
+
 const NEW_MODEL_KEYS: StudioModelKey[] = ["poly-2.5", "seedream-v5-flash", "seedance-2.5", "retro-ps2"];
 
 const studioModelLabel = (payload: unknown): string | null => {
@@ -1127,7 +1135,8 @@ function ReferenceCard({
  * upload, polling, history, reroll and download, all of which already work here.
  */
 export default function GenerationStudio(
-  { initialModel }: { initialModel?: StudioModelKey } = {},
+  { initialModel, variant = "classic" }:
+    { initialModel?: StudioModelKey; variant?: "classic" | "v2" } = {},
 ) {
   const isMadden = useLocation().pathname.startsWith("/maddenai");
   const Shell = isMadden ? MaddenAIShell : SiteShell;
@@ -1191,6 +1200,12 @@ export default function GenerationStudio(
   /** Per-grid page size so we batch-sign one page of thumbnails at a time. */
   const [gridPages, setGridPages] = useState<Record<string, number>>({});
   const composerRef = useRef<HTMLElement | null>(null);
+
+  /** v2 gallery density. Index into GRID_ZOOM_LEVELS. */
+  const [gridZoom, setGridZoom] = useState(1);
+  /** v2 composer: the full control rail, one tap away rather than removed. */
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const infiniteSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const [deleting, setDeleting] = useState(false);
   const lastSelectedRef = useRef<string | null>(null);
@@ -1337,6 +1352,35 @@ export default function GenerationStudio(
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /*
+   * Infinite scroll for the v2 gallery. Hooks cannot sit below the `variant === "v2"`
+   * return, so it lives here and no-ops in classic (the sentinel only renders in v2).
+   * `loadMore` and the can-load flag are read through refs ON PURPOSE: putting them in
+   * the dependency array rebuilds the observer on every `loadingMore` flip, which
+   * double-fires and fetches one page under two cursors.
+   */
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
+  const canLoadMore = hasMore && !loadingMore;
+  const canLoadMoreRef = useRef(canLoadMore);
+  canLoadMoreRef.current = canLoadMore;
+
+  useEffect(() => {
+    const node = infiniteSentinelRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && canLoadMoreRef.current) {
+          void loadMoreRef.current();
+        }
+      },
+      { rootMargin: "900px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [variant]);
+
 
 
   const hasInFlight = generations.some((entry) => entry.status === "queued" || entry.status === "running");
@@ -2219,6 +2263,866 @@ export default function GenerationStudio(
   };
 
 
+  /*
+   * ONE copy of every control, rendered by both shells.
+   *
+   * v2 was deleted (c8e909f1) because it was a parallel 319-line re-implementation that
+   * silently held a SUBSET of these: references 1 use vs 13, duration 1 vs 10, elements
+   * 0 vs 4, sound 0 vs 2, Recreate 0 vs 1. Kade hit that the morning it was made default
+   * — "u removed so many features like the add references, recreate, u cant even click on
+   * stuff now" — and it was rolled back the same day.
+   *
+   * So v2 is a LAYOUT now, not a second studio. It cannot drift out of parity with classic
+   * because there is nothing to drift: both returns below render these same two constants.
+   * Add a control here and both shells get it in the same commit.
+   */
+  const controlStack = (
+    <>
+      {/* Engine selector */}
+      <FusePanel id="studio-setting-model">
+        <SectionTitle>ENGINE</SectionTitle>
+        <Popover open={modelOpen} onOpenChange={setModelOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 rounded-xl border border-white/12 bg-black/35 px-4 py-3.5 text-left transition-all duration-200 hover:-translate-y-[1px] hover:border-[hsl(var(--electric-blue)/0.45)]"
+            >
+              <span className="rounded-lg border border-white/12 bg-black/50 p-2 text-[hsl(var(--electric-cyan))]">
+                {isVideo ? <Video size={17} /> : <ImageIcon size={17} />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-display text-[16px] font-semibold tracking-[0.02em] text-foreground">
+                  {model.label}
+                </span>
+                <span className="block truncate text-[13px] text-muted-foreground">
+                  {model.blurb}
+                </span>
+              </span>
+              <ChevronDown size={16} className="shrink-0 opacity-60" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            className="w-[--radix-popover-trigger-width] border-white/12 bg-background/95 p-2 backdrop-blur-xl"
+          >
+            <div className="max-h-80 space-y-3 overflow-y-auto">
+              {MODEL_GROUPS.map((group) => (
+                <div key={group.title} className="space-y-1">
+                  <p className="px-2 pb-0.5 font-display text-[12px] font-semibold tracking-[0.06em] text-muted-foreground">
+                    {group.title}
+                  </p>
+                  {group.models.map((entry) => (
+                    <button
+                      key={entry.key}
+                      type="button"
+                      onClick={() => {
+                        setModelKey(entry.key);
+                        setModelOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                        entry.key === modelKey
+                          ? "border-[hsl(var(--electric-blue)/0.45)] bg-[hsl(var(--electric-blue)/0.1)]"
+                          : "border-transparent hover:border-white/15 hover:bg-white/[0.04]",
+                      )}
+                    >
+                      <span className="mt-0.5 rounded-lg border border-white/12 bg-black/40 p-1.5 text-[hsl(var(--electric-cyan))]">
+                        {entry.kind === "image" ? <ImageIcon size={15} /> : <Video size={15} />}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block font-display text-[15px] font-semibold tracking-[0.02em] text-foreground">
+                          {entry.label}
+                        </span>
+                        <span className="block text-[13px] text-muted-foreground">{entry.blurb}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
+      </FusePanel>
+
+      {/* Frame anchors — models that support a tail/end image (Kling 3.0) */}
+      {supportsEndFrame ? (
+        <FusePanel>
+          <SectionTitle hint={lastFrame ? "start + end" : "start only"}>
+            FRAME ANCHORS
+          </SectionTitle>
+          <div className="grid grid-cols-2 gap-3">
+            {([0, 1] as const).map((slot) => {
+              const entry = slot === 0 ? firstFrame : lastFrame;
+              const disabled = slot === 1 && !firstFrame;
+              return (
+                <div key={slot} className="space-y-2">
+                  <p className="font-display text-[12px] font-semibold tracking-[0.08em] text-foreground/80">
+                    {slot === 0 ? "FIRST FRAME" : "LAST FRAME"}
+                    <span className="ml-1.5 text-[11px] font-normal tracking-normal text-muted-foreground">
+                      {slot === 0 ? "required" : "optional"}
+                    </span>
+                  </p>
+                  <label
+                    className={cn(
+                      "relative flex aspect-square w-full cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-white/20 bg-white/[0.02] transition-colors hover:border-[hsl(var(--electric-blue)/0.5)]",
+                      disabled && "pointer-events-none opacity-50",
+                    )}
+                  >
+                    {entry ? (
+                      <img
+                        src={entry.url}
+                        alt={slot === 0 ? "First frame reference" : "Last frame reference"}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : uploading ? (
+                      <Loader2 size={16} className="animate-spin text-muted-foreground" />
+                    ) : (
+                      <Plus size={16} className="text-muted-foreground" />
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={disabled}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (file) void setFrameSlot(slot, file);
+                      }}
+                    />
+                  </label>
+                  {entry ? (
+                    <button
+                      type="button"
+                      onClick={() => clearFrameSlot(slot)}
+                      className="text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          <FieldHelper>
+            Last frame is optional — leave it empty for a single-image animation.
+          </FieldHelper>
+        </FusePanel>
+      ) : null}
+
+      {/* Reference stack */}
+      {supportsEndFrame ? null : (
+      <FusePanel
+
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragActive(true);
+        }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragActive(false);
+          const files = Array.from(event.dataTransfer.files ?? []);
+          if (files.length) {
+            void addFiles(files);
+            return;
+          }
+          const url =
+            event.dataTransfer.getData("text/uri-list") ||
+            event.dataTransfer.getData("text/plain");
+          if (url) addReference(url);
+        }}
+        className={cn(
+          dragActive && "border-[hsl(var(--electric-blue)/0.6)] bg-[hsl(var(--electric-blue)/0.06)]",
+        )}
+      >
+        <SectionTitle hint={`${references.length} / ${refCap} references`}>
+          REFERENCE STACK
+        </SectionTitle>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            void addFiles(files);
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 bg-white/[0.02] py-4 font-display text-[14px] font-semibold tracking-[0.05em] text-foreground/85 transition-all duration-200 hover:border-[hsl(var(--electric-blue)/0.5)] hover:text-[hsl(var(--electric-cyan))]"
+        >
+          {uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+          ADD REFERENCE
+        </button>
+
+        {references.length ? (
+          <>
+            <div className="mt-4">
+              <DndContext
+                sensors={dndSensors}
+                collisionDetection={closestCenter}
+                modifiers={[restrictToVerticalAxis]}
+                onDragEnd={handleReferenceDragEnd}
+              >
+                <SortableContext
+                  items={references.map((entry) => entry.url)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  <div className="space-y-2.5">
+                    {references.map((reference, index) => (
+                      <ReferenceCard
+                        key={reference.url}
+                        reference={reference}
+                        index={index}
+                        total={references.length}
+                        onLabelChange={(value) =>
+                          setReferences((prev) =>
+                            prev.map((entry, i) => (i === index ? { ...entry, label: value } : entry)),
+                          )
+                        }
+                        onRoleChange={(value) =>
+                          setReferences((prev) =>
+                            prev.map((entry, i) => (i === index ? { ...entry, role: value } : entry)),
+                          )
+                        }
+                        onMove={(delta) => moveReference(index, delta)}
+                        onRemove={() =>
+                          setReferences((prev) => prev.filter((_, i) => i !== index))
+                        }
+                      />
+                    ))}
+                  </div>
+                </SortableContext>
+              </DndContext>
+            </div>
+            <FieldHelper>
+              {isVideo
+                ? "Reference order defines the visual progression."
+                : "Drag references into the order the model reads them."}
+            </FieldHelper>
+          </>
+        ) : (
+          <FieldHelper>
+            Drop images here or add a reference to start your stack.
+          </FieldHelper>
+        )}
+      </FusePanel>
+      )}
+
+
+      {/* Auto pills — alternate surface over the same settings below. */}
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Settings">
+        <StudioSettingPill
+          label="Model"
+          value={modelKey === "nano-banana-pro" ? null : model.label}
+          onClick={() => { focusSetting("studio-setting-model"); setModelOpen(true); }}
+        />
+        {isVideo || model.supportsAspectRatio ? (
+          <StudioSettingPill
+            label="Format"
+            value={aspectRatio === "auto" ? null : aspectRatio}
+            onClick={() => focusSetting("studio-setting-format")}
+          />
+        ) : null}
+        {model.resolutions.length ? (
+          <StudioSettingPill
+            label={(model.paramLabel ?? "Quality").toLowerCase().replace(/^./, (c) => c.toUpperCase())}
+            value={quality === (model.resolutions.includes("2K") ? "2K" : model.resolutions[0]) ? null : quality.toUpperCase()}
+            onClick={() => focusSetting("studio-setting-quality")}
+          />
+        ) : null}
+        {isVideo ? (
+          <StudioSettingPill
+            label="Camera"
+            value={cameraMovementId === DEFAULT_CAMERA_MOVEMENT_ID ? null : cameraMovement?.name ?? null}
+            onClick={() => focusSetting("studio-setting-camera")}
+          />
+        ) : null}
+      </div>
+
+      {/* Creative direction */}
+      <FusePanel>
+        <SectionTitle>{isVideo ? "VIDEO DIRECTION" : "CREATIVE DIRECTION"}</SectionTitle>
+        {!directionExpanded ? (
+          <div className="rounded-xl border border-[hsl(var(--electric-blue)/0.3)] bg-[hsl(var(--electric-blue)/0.06)] p-4">
+            <p className="font-display text-[13px] font-semibold tracking-[0.07em] text-[hsl(var(--electric-cyan))]">
+              AI DIRECTED SEQUENCE
+            </p>
+            {shotPlan.length ? (
+              <ul className="mt-3 space-y-1.5">
+                {shotPlan.map((entry) => (
+                  <li key={entry.index} className="flex items-baseline gap-3 text-[14px]">
+                    <span className="font-display text-[13px] font-semibold text-[hsl(var(--electric-cyan))]">
+                      {String(entry.index).padStart(2, "0")}
+                    </span>
+                    <span className="font-display text-[13px] font-semibold tracking-[0.04em] text-foreground">
+                      {entry.shot.toUpperCase()}
+                    </span>
+                    {entry.start != null && entry.end != null ? (
+                      <span className="ml-auto text-[12px] text-muted-foreground">
+                        {entry.start}–{entry.end}s
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
+                A full direction has been prepared for this sequence.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => setDirectionExpanded(true)}
+              className="mt-4 font-display text-[13px] font-semibold tracking-[0.05em] text-[hsl(var(--electric-cyan))] hover:underline"
+            >
+              View full direction
+            </button>
+          </div>
+        ) : (
+          <>
+            <ElementPromptBox
+              value={prompt}
+              onChange={setPrompt}
+              elements={elements}
+              onNewElement={() => setElementDraft(references.map((entry) => entry.url))}
+              onDeleteElement={(id) => saveElements(elements.filter((entry) => entry.id !== id))}
+              placeholder="Describe the shot, motion, lighting, atmosphere, transitions. Type @ to add a saved person, object or place."
+              className="min-h-[180px] resize-y border-white/12 bg-black/35 text-[15px] leading-relaxed focus-visible:ring-[hsl(var(--electric-blue)/0.5)]"
+            />
+            <FieldHelper>
+              Describe the shot, motion, lighting, atmosphere, transitions.
+            </FieldHelper>
+            {shotPlan.length ? (
+              <button
+                type="button"
+                onClick={() => setDirectionExpanded(false)}
+                className="mt-2 font-display text-[13px] font-semibold tracking-[0.05em] text-[hsl(var(--electric-cyan))] hover:underline"
+              >
+                Hide full direction
+              </button>
+            ) : null}
+          </>
+        )}
+      </FusePanel>
+
+      {/* Format + quality */}
+      <FusePanel className="space-y-6">
+        {isVideo || model.supportsAspectRatio ? (
+        <div id="studio-setting-format">
+          <SectionTitle>FORMAT</SectionTitle>
+          <SegmentedControl
+            ariaLabel="Format"
+            value={aspectRatio}
+            onChange={setAspectRatio}
+            options={[
+              ...PRIMARY_ASPECTS.map((value) => ({
+                value,
+                label: value === "auto" ? "AUTO" : value,
+                glyph: <AspectGlyph ratio={value} />,
+              })),
+              ...(PRIMARY_ASPECTS.includes(aspectRatio)
+                ? []
+                : [{ value: aspectRatio, label: aspectRatio, glyph: <AspectGlyph ratio={aspectRatio} /> }]),
+            ]}
+          />
+          <Popover open={aspectOpen} onOpenChange={setAspectOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="mt-2.5 font-display text-[12px] font-semibold tracking-[0.08em] text-[hsl(var(--electric-cyan))] hover:underline"
+              >
+                MORE FORMATS
+              </button>
+            </PopoverTrigger>
+
+            <PopoverContent
+              align="start"
+              className="max-h-80 w-64 overflow-y-auto border-white/12 bg-background/95 p-2 backdrop-blur-xl"
+            >
+              {ASPECT_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => {
+                    setAspectRatio(option.value);
+                    setAspectOpen(false);
+                  }}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-[13px] transition-colors",
+                    option.value === aspectRatio
+                      ? "bg-[hsl(var(--electric-blue)/0.15)] text-[hsl(var(--electric-cyan))]"
+                      : "text-foreground/85 hover:bg-white/[0.06]",
+                  )}
+                >
+                  <AspectGlyph ratio={option.value} />
+                  <span className="font-display font-semibold">
+                    {option.value === "auto" ? "AUTO" : option.value}
+                  </span>
+                  <span className="ml-auto truncate text-[12px] text-muted-foreground">
+                    {option.note}
+                  </span>
+                </button>
+              ))}
+            </PopoverContent>
+          </Popover>
+          <p className="mt-2.5 font-display text-[12px] font-semibold tracking-[0.08em] text-muted-foreground">
+            {formatDescriptor(aspectRatio)}
+          </p>
+        </div>
+        ) : null}
+
+        <div id="studio-setting-quality">
+          <SectionTitle>{model.paramLabel ?? "QUALITY"}</SectionTitle>
+          {model.resolutions.length ? (
+            <SegmentedControl
+              ariaLabel={model.paramLabel ?? "Quality"}
+              value={quality}
+              onChange={setQuality}
+              options={model.resolutions.map((option) => ({
+                value: option,
+                label: option.toUpperCase(),
+              }))}
+            />
+          ) : (
+            <p className="text-[12px] leading-relaxed text-muted-foreground">
+              Provider-fixed — this model has no resolution setting.
+            </p>
+          )}
+        </div>
+
+        {/*
+          Batch size. The stepper lived only in the old v2 bar, so deleting that shell left
+          `batchSize` state that nothing could change — classic never had one. It sits in the
+          shared stack now, so both shells get it.
+
+          This is a money control: every step is a separately charged generation. The figure
+          shown and the loop that spends both come from batchCost.ts (clampBatch/batchTotal),
+          never from arithmetic written here.
+        */}
+        <div id="studio-setting-batch">
+          <SectionTitle hint={effectiveBatch > 1 ? `${effectiveBatch} charges` : undefined}>
+            BATCH
+          </SectionTitle>
+          <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/40 p-1">
+            <button
+              type="button"
+              onClick={() => setBatchSize((n) => clampBatch(n - 1))}
+              disabled={effectiveBatch <= 1}
+              aria-label="Fewer generations"
+              className="rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30 [@media(pointer:coarse)]:min-h-[44px]"
+            >
+              <Minus size={14} />
+            </button>
+            <span className="min-w-[52px] text-center font-display text-[14px] font-semibold tabular-nums tracking-[0.05em] text-foreground">
+              {effectiveBatch}
+              <span className="text-muted-foreground">/{MAX_BATCH_SIZE}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setBatchSize((n) => clampBatch(n + 1))}
+              disabled={effectiveBatch >= MAX_BATCH_SIZE}
+              aria-label="More generations"
+              className="rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30 [@media(pointer:coarse)]:min-h-[44px]"
+            >
+              <Plus size={14} />
+            </button>
+          </div>
+          <FieldHelper>
+            {effectiveBatch === 1
+              ? "One generation per click."
+              : `${effectiveBatch} generations per click, each charged separately.`}
+          </FieldHelper>
+        </div>
+
+        {isVideo && model.supportsAudio ? (
+          <div>
+            <SectionTitle>SOUND</SectionTitle>
+            <SegmentedControl
+              ariaLabel="Sound"
+              value={generateAudio ? "on" : "off"}
+              onChange={(value) => setGenerateAudio(value === "on")}
+              options={[
+                { value: "on", label: "ON", glyph: <Volume2 size={14} /> },
+                { value: "off", label: "OFF", glyph: <VolumeX size={14} /> },
+              ]}
+            />
+          </div>
+        ) : null}
+
+        {isVideo ? (
+          <div>
+            <SectionTitle hint={`${duration}s`}>MOTION</SectionTitle>
+            <Slider
+              value={[duration]}
+              min={model.durationRange?.min ?? 3}
+              max={model.durationRange?.max ?? 15}
+              step={1}
+              onValueChange={([value]) => setDuration(value)}
+            />
+            <FieldHelper>Clip length in seconds.</FieldHelper>
+          </div>
+        ) : null}
+
+        {/* VIDEO only — optional camera movement instruction.
+            Placeholder chips for now: per-preset preview clips are a
+            separate (paid) generation batch to be added later. */}
+        {isVideo ? (
+          <div id="studio-setting-camera">
+            <SectionTitle hint={cameraMovement && movementFragment ? cameraMovement.name.toUpperCase() : "OPTIONAL"}>
+              CAMERA MOVEMENT
+            </SectionTitle>
+            <div className="flex flex-wrap gap-2">
+              {CAMERA_MOVEMENT_PRESETS.map((preset) => {
+                const active = preset.id === cameraMovementId;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    title={preset.description}
+                    aria-pressed={active}
+                    onClick={() => setCameraMovementId(preset.id)}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-display text-[12px] font-semibold tracking-[0.04em] transition-colors",
+                      active
+                        ? "border-[hsl(var(--electric-blue)/0.55)] bg-[hsl(var(--electric-blue)/0.15)] text-[hsl(var(--electric-cyan))]"
+                        : "border-white/12 bg-black/30 text-foreground/80 hover:bg-white/[0.06]",
+                    )}
+                  >
+                    {/* previewUrl hook: real clips drop in here later without a redesign. */}
+                    {preset.previewUrl ? (
+                      <video
+                        src={preset.previewUrl}
+                        muted
+                        loop
+                        playsInline
+                        preload="none"
+                        className="h-6 w-9 rounded object-cover"
+                      />
+                    ) : (
+                      <span className="grid h-6 w-9 place-items-center rounded bg-white/[0.06]">
+                        <Film size={12} className="opacity-70" />
+                      </span>
+                    )}
+                    {preset.name.toUpperCase()}
+                  </button>
+                );
+              })}
+            </div>
+            {movementFragment ? (
+              <div className="mt-3 rounded-lg border border-white/10 bg-black/30 p-3">
+                <p className="font-display text-[11px] font-semibold tracking-[0.08em] text-muted-foreground">
+                  APPENDED TO YOUR PROMPT
+                </p>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-foreground/85">{movementFragment}</p>
+                <button
+                  type="button"
+                  onClick={() => setCameraMovementId(DEFAULT_CAMERA_MOVEMENT_ID)}
+                  className="mt-2 font-display text-[12px] font-semibold tracking-[0.06em] text-[hsl(var(--electric-cyan))] hover:underline"
+                >
+                  REMOVE MOVEMENT
+                </button>
+              </div>
+            ) : (
+              <FieldHelper>Optional — adds one camera instruction to your prompt.</FieldHelper>
+            )}
+          </div>
+        ) : null}
+
+      </FusePanel>
+    </>
+  );
+
+  /* Hoisted so v2 shows provider failures too; it had none (recentFailure 0 uses vs 5). */
+  const failureBanner = (
+    recentFailure ? (
+      <div className="mb-4 rounded-xl border border-rose-300/25 bg-rose-400/[0.07] px-4 py-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-rose-300/30 bg-rose-400/10 text-[11px] font-semibold text-rose-200">
+              !
+            </span>
+            <div>
+              <p className="text-xs font-medium text-rose-100/90">
+                {recentFailure.failure.title}
+              </p>
+              <p className="mt-0.5 text-[11px] text-rose-100/60">
+                {recentFailure.failure.message}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRecentFailure(null)}
+            className="shrink-0 text-[11px] text-rose-100/60 hover:text-rose-50"
+          >
+            Dismiss
+          </button>
+        </div>
+        {isPrivilegedUser && recentFailure.providerDetail ? (
+          <details className="mt-2">
+            <summary className="cursor-pointer text-[11px] text-rose-100/60 hover:text-rose-50">
+              View provider error (admin)
+            </summary>
+            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/40 p-3 text-[10px] leading-relaxed text-rose-100/80">
+              {recentFailure.providerDetail}
+            </pre>
+          </details>
+        ) : null}
+      </div>
+    ) : null
+  );
+
+  /*
+   * Split out only because the two shells place it differently — full-width at the foot of
+   * the rail, inline in v2's bar. Both spend through `runGenerate` and quote `buttonCredits`,
+   * so the price shown and the money taken come from one place in both. Never inline the
+   * arithmetic in a shell; see src/lib/studio/batchCost.ts.
+   */
+  const generateBlock = (
+    <div className="space-y-3">
+      <Button
+        onClick={() => creditAction.commit(buttonCredits, handleGenerate)}
+        disabled={!prompt.trim()}
+        className="h-auto w-full rounded-xl bg-[hsl(var(--electric-blue))] py-5 font-display text-[16px] font-bold tracking-[0.06em] text-[hsl(var(--primary-foreground))] shadow-[0_0_36px_-12px_hsl(var(--electric-blue))] transition-all duration-200 hover:-translate-y-[1px] hover:bg-[hsl(var(--electric-cyan))] disabled:translate-y-0 disabled:opacity-40 disabled:shadow-none"
+      >
+        <Sparkles size={18} className="mr-2" />
+        {creditAction.insufficient(buttonCredits) ? "Need" : isVideo ? "GENERATE VIDEO" : "GENERATE"}
+        <CreditCost amount={buttonCredits} insufficient={creditAction.insufficient(buttonCredits)} />
+      </Button>
+      <div className="flex items-center justify-between text-[13px]">
+        <span className="text-[hsl(var(--electric-cyan))]">
+          {costPreview(estimatedCredits, estimatedCostUsd)}
+        </span>
+        <span className="text-muted-foreground">
+          {model.label}
+          {isVideo ? ` · ${duration} sec` : ""}
+        </span>
+      </div>
+      <details className="rounded-xl border border-white/10 bg-black/25 px-4 py-2.5">
+        <summary className="cursor-pointer font-display text-[12px] font-semibold tracking-[0.08em] text-muted-foreground">
+          ADVANCED · DEBUG
+        </summary>
+        <div className="mt-3 space-y-1 text-[12px] leading-relaxed text-muted-foreground">
+          <p>Direction is sent verbatim to the provider.</p>
+          <p>provider model: {model.key}</p>
+          <p>kind: {model.kind}</p>
+          <p>
+            {(model.paramField ?? "resolution")}:{" "}
+            {model.resolutions.length ? quality : "provider-fixed"}
+          </p>
+          {isVideo || model.supportsAspectRatio ? <p>aspect_ratio: {aspectRatio}</p> : null}
+          {isVideo ? <p>duration: {duration}s · audio: {String(generateAudio)}</p> : null}
+          <p>reference order: {references.map((_, index) => index + 1).join(" → ") || "—"}</p>
+        </div>
+      </details>
+    </div>
+  );
+
+  if (variant === "v2") {
+    /*
+     * The Higgsfield shell Kade liked: no header, no left rail, a full-bleed gallery on 3px
+     * gutters and one bottom composer. The difference from the version that was deleted is
+     * that this one owns NO controls of its own — `controlStack` below is the exact same
+     * constant the classic rail renders, so "add references", Recreate, @elements, duration
+     * and sound are all here, behind the Controls toggle. There is no subset to fall out of
+     * date, which is the whole reason the first attempt had to be rolled back.
+     */
+    const openSetting = (id: string) => {
+      setControlsOpen(true);
+      requestAnimationFrame(() => focusSetting(id));
+    };
+
+    return (
+      <Shell>
+        <PageMeta
+          title={isMadden ? "Image & Video | MADDEN AI" : "Generation Studio | FUSE"}
+          description="Generate campaign images and video clips from a prompt and reference frames."
+          path="/preview/studio"
+          noindex
+        />
+
+        <div className="relative min-h-[calc(100vh-4rem)]">
+          {/* Floating density + favorites, top right. */}
+          <div className="pointer-events-none sticky top-2 z-30 flex justify-end gap-2 px-3">
+            <div className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-white/12 bg-black/60 p-0.5 backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={() => setGridZoom((level) => Math.max(0, level - 1))}
+                disabled={gridZoom === 0}
+                aria-label="Zoom in — fewer, larger tiles"
+                className="rounded-lg px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
+              >
+                <ZoomIn size={14} />
+              </button>
+              <span className="w-[52px] select-none text-center font-display text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                {GRID_ZOOM_LEVELS[gridZoom].label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setGridZoom((level) => Math.min(GRID_ZOOM_LEVELS.length - 1, level + 1))}
+                disabled={gridZoom === GRID_ZOOM_LEVELS.length - 1}
+                aria-label="Zoom out — more, smaller tiles"
+                className="rounded-lg px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
+              >
+                <ZoomOut size={14} />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFavoritesOnly((prev) => !prev)}
+              aria-pressed={favoritesOnly}
+              className={cn(
+                "pointer-events-auto flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-display text-[12px] font-semibold uppercase tracking-[0.08em] backdrop-blur-xl transition-colors",
+                favoritesOnly
+                  ? "border-[hsl(var(--electric-blue)/0.55)] bg-[hsl(var(--electric-blue)/0.18)] text-[hsl(var(--electric-cyan))]"
+                  : "border-white/12 bg-black/60 text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Heart size={13} className={favoritesOnly ? "fill-current" : undefined} />
+              Favorites
+            </button>
+          </div>
+
+          {visibleGenerations.length ? (
+            <div className={cn("-mt-9 grid gap-[3px]", GRID_ZOOM_LEVELS[gridZoom].cols)}>
+              {visibleGenerations.map((generation, index) => (
+                <MemoizedGenerationCard
+                  key={generation.id}
+                  generation={generation}
+                  priority={index < 12}
+                  onUseAsReference={useAsReference}
+                  onExpand={handleCardExpand}
+                  onDelete={handleCardDelete}
+                  onToggleFavorite={handleCardToggleFavorite}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="flex min-h-[50vh] items-center justify-center pb-[260px]">
+              <div className="text-center">
+                <Sparkles className="mx-auto mb-3 text-[hsl(var(--electric-cyan))]" size={24} />
+                <p className="text-sm text-muted-foreground">
+                  Your generations fill this space. Start with the composer below.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Sits above the composer's gutter so it trips with a screen of images still left. */}
+          <div ref={infiniteSentinelRef} aria-hidden="true" className="h-px w-full" />
+          <div className="flex h-[240px] items-start justify-center pt-6">
+            {loadingMore ? (
+              <span className="flex items-center gap-2 text-[12px] uppercase tracking-[0.12em] text-muted-foreground">
+                <Loader2 size={14} className="animate-spin" /> Loading
+              </span>
+            ) : !hasMore && visibleGenerations.length ? (
+              <span className="text-[12px] uppercase tracking-[0.12em] text-muted-foreground/60">
+                End of gallery
+              </span>
+            ) : null}
+          </div>
+
+          <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-4">
+            <div className="pointer-events-auto w-full max-w-[1100px] space-y-2">
+              {failureBanner}
+
+              {controlsOpen ? (
+                <div className="max-h-[58vh] space-y-6 overflow-y-auto rounded-2xl border border-white/12 bg-[#0b0f16]/95 p-4 shadow-[0_-8px_60px_-12px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
+                  {controlStack}
+                </div>
+              ) : null}
+
+              <div className="rounded-2xl border border-white/12 bg-[#0b0f16]/95 p-3 shadow-[0_-8px_60px_-12px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
+                <textarea
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  rows={3}
+                  placeholder={
+                    isVideo
+                      ? "Describe the shot, motion, lighting, atmosphere. Type @ to add a saved person, object or place."
+                      : "Describe the shot. Type @ to add a saved person, object or place."
+                  }
+                  className="w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
+                />
+
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setControlsOpen((open) => !open)}
+                    aria-expanded={controlsOpen}
+                    className={cn(
+                      "flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-display text-[12px] font-semibold tracking-[0.05em] transition-colors [@media(pointer:coarse)]:min-h-[44px]",
+                      controlsOpen
+                        ? "border-[hsl(var(--electric-blue)/0.55)] bg-[hsl(var(--electric-blue)/0.16)] text-[hsl(var(--electric-cyan))]"
+                        : "border-white/12 bg-white/[0.05] text-foreground/85 hover:border-[hsl(var(--electric-blue)/0.5)] hover:text-[hsl(var(--electric-cyan))]",
+                    )}
+                  >
+                    <SlidersHorizontal size={14} />
+                    Controls
+                    <ChevronDown size={13} className={cn("opacity-60 transition-transform", controlsOpen && "rotate-180")} />
+                  </button>
+
+                  {/*
+                    Read-only summaries. They do not reimplement anything — each one opens the
+                    panel and jumps to the single real control, by the ids the rail already has.
+                  */}
+                  <StudioSettingPill
+                    label="Model"
+                    value={modelKey === "nano-banana-pro" ? null : model.label}
+                    onClick={() => openSetting("studio-setting-model")}
+                  />
+                  {references.length ? (
+                    <StudioSettingPill
+                      label="References"
+                      value={`${references.length}/${refCap}`}
+                      onClick={() => openSetting("studio-setting-model")}
+                    />
+                  ) : null}
+                  {isVideo || model.supportsAspectRatio ? (
+                    <StudioSettingPill
+                      label="Format"
+                      value={aspectRatio === "auto" ? null : aspectRatio}
+                      onClick={() => openSetting("studio-setting-format")}
+                    />
+                  ) : null}
+                  {model.resolutions.length ? (
+                    <StudioSettingPill
+                      label={model.paramLabel ?? "Quality"}
+                      value={quality.toUpperCase()}
+                      onClick={() => openSetting("studio-setting-quality")}
+                    />
+                  ) : null}
+
+                  <div className="ml-auto flex items-center gap-3">
+                    <span className="hidden text-[12px] text-[hsl(var(--electric-cyan))] sm:block">
+                      {costPreview(batchCredits, batchCostUsd)}
+                      {batchSize > 1 ? <span className="text-muted-foreground"> · {batchSize}×</span> : null}
+                    </span>
+                    <Button
+                      onClick={() => creditAction.commit(buttonCredits, handleGenerate)}
+                      disabled={!prompt.trim()}
+                      className="h-auto rounded-xl bg-[hsl(var(--electric-blue))] px-6 py-3 font-display text-[14px] font-bold tracking-[0.06em] text-[hsl(var(--primary-foreground))] shadow-[0_0_36px_-12px_hsl(var(--electric-blue))] transition-all duration-200 hover:-translate-y-[1px] hover:bg-[hsl(var(--electric-cyan))] disabled:translate-y-0 disabled:opacity-40 disabled:shadow-none"
+                    >
+                      <Sparkles size={16} className="mr-2" />
+                      {creditAction.insufficient(buttonCredits) ? "NEED" : "GENERATE"}
+                      <CreditCost amount={buttonCredits} insufficient={creditAction.insufficient(buttonCredits)} />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+
   return (
     <Shell>
       <PageMeta
@@ -2261,558 +3165,9 @@ export default function GenerationStudio(
             ref={composerRef}
             className="space-y-6 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:pr-1"
           >
-            {/* Engine selector */}
-            <FusePanel id="studio-setting-model">
-              <SectionTitle>ENGINE</SectionTitle>
-              <Popover open={modelOpen} onOpenChange={setModelOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-3 rounded-xl border border-white/12 bg-black/35 px-4 py-3.5 text-left transition-all duration-200 hover:-translate-y-[1px] hover:border-[hsl(var(--electric-blue)/0.45)]"
-                  >
-                    <span className="rounded-lg border border-white/12 bg-black/50 p-2 text-[hsl(var(--electric-cyan))]">
-                      {isVideo ? <Video size={17} /> : <ImageIcon size={17} />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-display text-[16px] font-semibold tracking-[0.02em] text-foreground">
-                        {model.label}
-                      </span>
-                      <span className="block truncate text-[13px] text-muted-foreground">
-                        {model.blurb}
-                      </span>
-                    </span>
-                    <ChevronDown size={16} className="shrink-0 opacity-60" />
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent
-                  align="start"
-                  className="w-[--radix-popover-trigger-width] border-white/12 bg-background/95 p-2 backdrop-blur-xl"
-                >
-                  <div className="max-h-80 space-y-3 overflow-y-auto">
-                    {MODEL_GROUPS.map((group) => (
-                      <div key={group.title} className="space-y-1">
-                        <p className="px-2 pb-0.5 font-display text-[12px] font-semibold tracking-[0.06em] text-muted-foreground">
-                          {group.title}
-                        </p>
-                        {group.models.map((entry) => (
-                          <button
-                            key={entry.key}
-                            type="button"
-                            onClick={() => {
-                              setModelKey(entry.key);
-                              setModelOpen(false);
-                            }}
-                            className={cn(
-                              "flex w-full items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
-                              entry.key === modelKey
-                                ? "border-[hsl(var(--electric-blue)/0.45)] bg-[hsl(var(--electric-blue)/0.1)]"
-                                : "border-transparent hover:border-white/15 hover:bg-white/[0.04]",
-                            )}
-                          >
-                            <span className="mt-0.5 rounded-lg border border-white/12 bg-black/40 p-1.5 text-[hsl(var(--electric-cyan))]">
-                              {entry.kind === "image" ? <ImageIcon size={15} /> : <Video size={15} />}
-                            </span>
-                            <span className="min-w-0">
-                              <span className="block font-display text-[15px] font-semibold tracking-[0.02em] text-foreground">
-                                {entry.label}
-                              </span>
-                              <span className="block text-[13px] text-muted-foreground">{entry.blurb}</span>
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </FusePanel>
+            {controlStack}
 
-            {/* Frame anchors — models that support a tail/end image (Kling 3.0) */}
-            {supportsEndFrame ? (
-              <FusePanel>
-                <SectionTitle hint={lastFrame ? "start + end" : "start only"}>
-                  FRAME ANCHORS
-                </SectionTitle>
-                <div className="grid grid-cols-2 gap-3">
-                  {([0, 1] as const).map((slot) => {
-                    const entry = slot === 0 ? firstFrame : lastFrame;
-                    const disabled = slot === 1 && !firstFrame;
-                    return (
-                      <div key={slot} className="space-y-2">
-                        <p className="font-display text-[12px] font-semibold tracking-[0.08em] text-foreground/80">
-                          {slot === 0 ? "FIRST FRAME" : "LAST FRAME"}
-                          <span className="ml-1.5 text-[11px] font-normal tracking-normal text-muted-foreground">
-                            {slot === 0 ? "required" : "optional"}
-                          </span>
-                        </p>
-                        <label
-                          className={cn(
-                            "relative flex aspect-square w-full cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-white/20 bg-white/[0.02] transition-colors hover:border-[hsl(var(--electric-blue)/0.5)]",
-                            disabled && "pointer-events-none opacity-50",
-                          )}
-                        >
-                          {entry ? (
-                            <img
-                              src={entry.url}
-                              alt={slot === 0 ? "First frame reference" : "Last frame reference"}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : uploading ? (
-                            <Loader2 size={16} className="animate-spin text-muted-foreground" />
-                          ) : (
-                            <Plus size={16} className="text-muted-foreground" />
-                          )}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            disabled={disabled}
-                            onChange={(event) => {
-                              const file = event.target.files?.[0];
-                              event.target.value = "";
-                              if (file) void setFrameSlot(slot, file);
-                            }}
-                          />
-                        </label>
-                        {entry ? (
-                          <button
-                            type="button"
-                            onClick={() => clearFrameSlot(slot)}
-                            className="text-[12px] text-muted-foreground transition-colors hover:text-foreground"
-                          >
-                            Remove
-                          </button>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-                <FieldHelper>
-                  Last frame is optional — leave it empty for a single-image animation.
-                </FieldHelper>
-              </FusePanel>
-            ) : null}
-
-            {/* Reference stack */}
-            {supportsEndFrame ? null : (
-            <FusePanel
-
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragActive(true);
-              }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDragActive(false);
-                const files = Array.from(event.dataTransfer.files ?? []);
-                if (files.length) {
-                  void addFiles(files);
-                  return;
-                }
-                const url =
-                  event.dataTransfer.getData("text/uri-list") ||
-                  event.dataTransfer.getData("text/plain");
-                if (url) addReference(url);
-              }}
-              className={cn(
-                dragActive && "border-[hsl(var(--electric-blue)/0.6)] bg-[hsl(var(--electric-blue)/0.06)]",
-              )}
-            >
-              <SectionTitle hint={`${references.length} / ${refCap} references`}>
-                REFERENCE STACK
-              </SectionTitle>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={(event) => {
-                  const files = Array.from(event.target.files ?? []);
-                  event.target.value = "";
-                  void addFiles(files);
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 bg-white/[0.02] py-4 font-display text-[14px] font-semibold tracking-[0.05em] text-foreground/85 transition-all duration-200 hover:border-[hsl(var(--electric-blue)/0.5)] hover:text-[hsl(var(--electric-cyan))]"
-              >
-                {uploading ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-                ADD REFERENCE
-              </button>
-
-              {references.length ? (
-                <>
-                  <div className="mt-4">
-                    <DndContext
-                      sensors={dndSensors}
-                      collisionDetection={closestCenter}
-                      modifiers={[restrictToVerticalAxis]}
-                      onDragEnd={handleReferenceDragEnd}
-                    >
-                      <SortableContext
-                        items={references.map((entry) => entry.url)}
-                        strategy={verticalListSortingStrategy}
-                      >
-                        <div className="space-y-2.5">
-                          {references.map((reference, index) => (
-                            <ReferenceCard
-                              key={reference.url}
-                              reference={reference}
-                              index={index}
-                              total={references.length}
-                              onLabelChange={(value) =>
-                                setReferences((prev) =>
-                                  prev.map((entry, i) => (i === index ? { ...entry, label: value } : entry)),
-                                )
-                              }
-                              onRoleChange={(value) =>
-                                setReferences((prev) =>
-                                  prev.map((entry, i) => (i === index ? { ...entry, role: value } : entry)),
-                                )
-                              }
-                              onMove={(delta) => moveReference(index, delta)}
-                              onRemove={() =>
-                                setReferences((prev) => prev.filter((_, i) => i !== index))
-                              }
-                            />
-                          ))}
-                        </div>
-                      </SortableContext>
-                    </DndContext>
-                  </div>
-                  <FieldHelper>
-                    {isVideo
-                      ? "Reference order defines the visual progression."
-                      : "Drag references into the order the model reads them."}
-                  </FieldHelper>
-                </>
-              ) : (
-                <FieldHelper>
-                  Drop images here or add a reference to start your stack.
-                </FieldHelper>
-              )}
-            </FusePanel>
-            )}
-
-
-            {/* Auto pills — alternate surface over the same settings below. */}
-            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Settings">
-              <StudioSettingPill
-                label="Model"
-                value={modelKey === "nano-banana-pro" ? null : model.label}
-                onClick={() => { focusSetting("studio-setting-model"); setModelOpen(true); }}
-              />
-              {isVideo || model.supportsAspectRatio ? (
-                <StudioSettingPill
-                  label="Format"
-                  value={aspectRatio === "auto" ? null : aspectRatio}
-                  onClick={() => focusSetting("studio-setting-format")}
-                />
-              ) : null}
-              {model.resolutions.length ? (
-                <StudioSettingPill
-                  label={(model.paramLabel ?? "Quality").toLowerCase().replace(/^./, (c) => c.toUpperCase())}
-                  value={quality === (model.resolutions.includes("2K") ? "2K" : model.resolutions[0]) ? null : quality.toUpperCase()}
-                  onClick={() => focusSetting("studio-setting-quality")}
-                />
-              ) : null}
-              {isVideo ? (
-                <StudioSettingPill
-                  label="Camera"
-                  value={cameraMovementId === DEFAULT_CAMERA_MOVEMENT_ID ? null : cameraMovement?.name ?? null}
-                  onClick={() => focusSetting("studio-setting-camera")}
-                />
-              ) : null}
-            </div>
-
-            {/* Creative direction */}
-            <FusePanel>
-              <SectionTitle>{isVideo ? "VIDEO DIRECTION" : "CREATIVE DIRECTION"}</SectionTitle>
-              {!directionExpanded ? (
-                <div className="rounded-xl border border-[hsl(var(--electric-blue)/0.3)] bg-[hsl(var(--electric-blue)/0.06)] p-4">
-                  <p className="font-display text-[13px] font-semibold tracking-[0.07em] text-[hsl(var(--electric-cyan))]">
-                    AI DIRECTED SEQUENCE
-                  </p>
-                  {shotPlan.length ? (
-                    <ul className="mt-3 space-y-1.5">
-                      {shotPlan.map((entry) => (
-                        <li key={entry.index} className="flex items-baseline gap-3 text-[14px]">
-                          <span className="font-display text-[13px] font-semibold text-[hsl(var(--electric-cyan))]">
-                            {String(entry.index).padStart(2, "0")}
-                          </span>
-                          <span className="font-display text-[13px] font-semibold tracking-[0.04em] text-foreground">
-                            {entry.shot.toUpperCase()}
-                          </span>
-                          {entry.start != null && entry.end != null ? (
-                            <span className="ml-auto text-[12px] text-muted-foreground">
-                              {entry.start}–{entry.end}s
-                            </span>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
-                      A full direction has been prepared for this sequence.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setDirectionExpanded(true)}
-                    className="mt-4 font-display text-[13px] font-semibold tracking-[0.05em] text-[hsl(var(--electric-cyan))] hover:underline"
-                  >
-                    View full direction
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <ElementPromptBox
-                    value={prompt}
-                    onChange={setPrompt}
-                    elements={elements}
-                    onNewElement={() => setElementDraft(references.map((entry) => entry.url))}
-                    onDeleteElement={(id) => saveElements(elements.filter((entry) => entry.id !== id))}
-                    placeholder="Describe the shot, motion, lighting, atmosphere, transitions. Type @ to add a saved person, object or place."
-                    className="min-h-[180px] resize-y border-white/12 bg-black/35 text-[15px] leading-relaxed focus-visible:ring-[hsl(var(--electric-blue)/0.5)]"
-                  />
-                  <FieldHelper>
-                    Describe the shot, motion, lighting, atmosphere, transitions.
-                  </FieldHelper>
-                  {shotPlan.length ? (
-                    <button
-                      type="button"
-                      onClick={() => setDirectionExpanded(false)}
-                      className="mt-2 font-display text-[13px] font-semibold tracking-[0.05em] text-[hsl(var(--electric-cyan))] hover:underline"
-                    >
-                      Hide full direction
-                    </button>
-                  ) : null}
-                </>
-              )}
-            </FusePanel>
-
-            {/* Format + quality */}
-            <FusePanel className="space-y-6">
-              {isVideo || model.supportsAspectRatio ? (
-              <div id="studio-setting-format">
-                <SectionTitle>FORMAT</SectionTitle>
-                <SegmentedControl
-                  ariaLabel="Format"
-                  value={aspectRatio}
-                  onChange={setAspectRatio}
-                  options={[
-                    ...PRIMARY_ASPECTS.map((value) => ({
-                      value,
-                      label: value === "auto" ? "AUTO" : value,
-                      glyph: <AspectGlyph ratio={value} />,
-                    })),
-                    ...(PRIMARY_ASPECTS.includes(aspectRatio)
-                      ? []
-                      : [{ value: aspectRatio, label: aspectRatio, glyph: <AspectGlyph ratio={aspectRatio} /> }]),
-                  ]}
-                />
-                <Popover open={aspectOpen} onOpenChange={setAspectOpen}>
-                  <PopoverTrigger asChild>
-                    <button
-                      type="button"
-                      className="mt-2.5 font-display text-[12px] font-semibold tracking-[0.08em] text-[hsl(var(--electric-cyan))] hover:underline"
-                    >
-                      MORE FORMATS
-                    </button>
-                  </PopoverTrigger>
-
-                  <PopoverContent
-                    align="start"
-                    className="max-h-80 w-64 overflow-y-auto border-white/12 bg-background/95 p-2 backdrop-blur-xl"
-                  >
-                    {ASPECT_OPTIONS.map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => {
-                          setAspectRatio(option.value);
-                          setAspectOpen(false);
-                        }}
-                        className={cn(
-                          "flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-[13px] transition-colors",
-                          option.value === aspectRatio
-                            ? "bg-[hsl(var(--electric-blue)/0.15)] text-[hsl(var(--electric-cyan))]"
-                            : "text-foreground/85 hover:bg-white/[0.06]",
-                        )}
-                      >
-                        <AspectGlyph ratio={option.value} />
-                        <span className="font-display font-semibold">
-                          {option.value === "auto" ? "AUTO" : option.value}
-                        </span>
-                        <span className="ml-auto truncate text-[12px] text-muted-foreground">
-                          {option.note}
-                        </span>
-                      </button>
-                    ))}
-                  </PopoverContent>
-                </Popover>
-                <p className="mt-2.5 font-display text-[12px] font-semibold tracking-[0.08em] text-muted-foreground">
-                  {formatDescriptor(aspectRatio)}
-                </p>
-              </div>
-              ) : null}
-
-              <div id="studio-setting-quality">
-                <SectionTitle>{model.paramLabel ?? "QUALITY"}</SectionTitle>
-                {model.resolutions.length ? (
-                  <SegmentedControl
-                    ariaLabel={model.paramLabel ?? "Quality"}
-                    value={quality}
-                    onChange={setQuality}
-                    options={model.resolutions.map((option) => ({
-                      value: option,
-                      label: option.toUpperCase(),
-                    }))}
-                  />
-                ) : (
-                  <p className="text-[12px] leading-relaxed text-muted-foreground">
-                    Provider-fixed — this model has no resolution setting.
-                  </p>
-                )}
-              </div>
-
-              {isVideo && model.supportsAudio ? (
-                <div>
-                  <SectionTitle>SOUND</SectionTitle>
-                  <SegmentedControl
-                    ariaLabel="Sound"
-                    value={generateAudio ? "on" : "off"}
-                    onChange={(value) => setGenerateAudio(value === "on")}
-                    options={[
-                      { value: "on", label: "ON", glyph: <Volume2 size={14} /> },
-                      { value: "off", label: "OFF", glyph: <VolumeX size={14} /> },
-                    ]}
-                  />
-                </div>
-              ) : null}
-
-              {isVideo ? (
-                <div>
-                  <SectionTitle hint={`${duration}s`}>MOTION</SectionTitle>
-                  <Slider
-                    value={[duration]}
-                    min={model.durationRange?.min ?? 3}
-                    max={model.durationRange?.max ?? 15}
-                    step={1}
-                    onValueChange={([value]) => setDuration(value)}
-                  />
-                  <FieldHelper>Clip length in seconds.</FieldHelper>
-                </div>
-              ) : null}
-
-              {/* VIDEO only — optional camera movement instruction.
-                  Placeholder chips for now: per-preset preview clips are a
-                  separate (paid) generation batch to be added later. */}
-              {isVideo ? (
-                <div id="studio-setting-camera">
-                  <SectionTitle hint={cameraMovement && movementFragment ? cameraMovement.name.toUpperCase() : "OPTIONAL"}>
-                    CAMERA MOVEMENT
-                  </SectionTitle>
-                  <div className="flex flex-wrap gap-2">
-                    {CAMERA_MOVEMENT_PRESETS.map((preset) => {
-                      const active = preset.id === cameraMovementId;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          title={preset.description}
-                          aria-pressed={active}
-                          onClick={() => setCameraMovementId(preset.id)}
-                          className={cn(
-                            "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-display text-[12px] font-semibold tracking-[0.04em] transition-colors",
-                            active
-                              ? "border-[hsl(var(--electric-blue)/0.55)] bg-[hsl(var(--electric-blue)/0.15)] text-[hsl(var(--electric-cyan))]"
-                              : "border-white/12 bg-black/30 text-foreground/80 hover:bg-white/[0.06]",
-                          )}
-                        >
-                          {/* previewUrl hook: real clips drop in here later without a redesign. */}
-                          {preset.previewUrl ? (
-                            <video
-                              src={preset.previewUrl}
-                              muted
-                              loop
-                              playsInline
-                              preload="none"
-                              className="h-6 w-9 rounded object-cover"
-                            />
-                          ) : (
-                            <span className="grid h-6 w-9 place-items-center rounded bg-white/[0.06]">
-                              <Film size={12} className="opacity-70" />
-                            </span>
-                          )}
-                          {preset.name.toUpperCase()}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {movementFragment ? (
-                    <div className="mt-3 rounded-lg border border-white/10 bg-black/30 p-3">
-                      <p className="font-display text-[11px] font-semibold tracking-[0.08em] text-muted-foreground">
-                        APPENDED TO YOUR PROMPT
-                      </p>
-                      <p className="mt-1.5 text-[13px] leading-relaxed text-foreground/85">{movementFragment}</p>
-                      <button
-                        type="button"
-                        onClick={() => setCameraMovementId(DEFAULT_CAMERA_MOVEMENT_ID)}
-                        className="mt-2 font-display text-[12px] font-semibold tracking-[0.06em] text-[hsl(var(--electric-cyan))] hover:underline"
-                      >
-                        REMOVE MOVEMENT
-                      </button>
-                    </div>
-                  ) : (
-                    <FieldHelper>Optional — adds one camera instruction to your prompt.</FieldHelper>
-                  )}
-                </div>
-              ) : null}
-
-            </FusePanel>
-
-            {/* Generate */}
-            <div className="space-y-3">
-              <Button
-                onClick={() => creditAction.commit(buttonCredits, handleGenerate)}
-                disabled={!prompt.trim()}
-                className="h-auto w-full rounded-xl bg-[hsl(var(--electric-blue))] py-5 font-display text-[16px] font-bold tracking-[0.06em] text-[hsl(var(--primary-foreground))] shadow-[0_0_36px_-12px_hsl(var(--electric-blue))] transition-all duration-200 hover:-translate-y-[1px] hover:bg-[hsl(var(--electric-cyan))] disabled:translate-y-0 disabled:opacity-40 disabled:shadow-none"
-              >
-                <Sparkles size={18} className="mr-2" />
-                {creditAction.insufficient(buttonCredits) ? "Need" : isVideo ? "GENERATE VIDEO" : "GENERATE"}
-                <CreditCost amount={buttonCredits} insufficient={creditAction.insufficient(buttonCredits)} />
-              </Button>
-              <div className="flex items-center justify-between text-[13px]">
-                <span className="text-[hsl(var(--electric-cyan))]">
-                  {costPreview(estimatedCredits, estimatedCostUsd)}
-                </span>
-                <span className="text-muted-foreground">
-                  {model.label}
-                  {isVideo ? ` · ${duration} sec` : ""}
-                </span>
-              </div>
-              <details className="rounded-xl border border-white/10 bg-black/25 px-4 py-2.5">
-                <summary className="cursor-pointer font-display text-[12px] font-semibold tracking-[0.08em] text-muted-foreground">
-                  ADVANCED · DEBUG
-                </summary>
-                <div className="mt-3 space-y-1 text-[12px] leading-relaxed text-muted-foreground">
-                  <p>Direction is sent verbatim to the provider.</p>
-                  <p>provider model: {model.key}</p>
-                  <p>kind: {model.kind}</p>
-                  <p>
-                    {(model.paramField ?? "resolution")}:{" "}
-                    {model.resolutions.length ? quality : "provider-fixed"}
-                  </p>
-                  {isVideo || model.supportsAspectRatio ? <p>aspect_ratio: {aspectRatio}</p> : null}
-                  {isVideo ? <p>duration: {duration}s · audio: {String(generateAudio)}</p> : null}
-                  <p>reference order: {references.map((_, index) => index + 1).join(" → ") || "—"}</p>
-                </div>
-              </details>
-            </div>
+            {generateBlock}
 
           </aside>
 
@@ -2880,42 +3235,7 @@ export default function GenerationStudio(
               </div>
 
               <TabsContent value="gallery" className="mt-4">
-                {recentFailure ? (
-                  <div className="mb-4 rounded-xl border border-rose-300/25 bg-rose-400/[0.07] px-4 py-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-rose-300/30 bg-rose-400/10 text-[11px] font-semibold text-rose-200">
-                          !
-                        </span>
-                        <div>
-                          <p className="text-xs font-medium text-rose-100/90">
-                            {recentFailure.failure.title}
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-rose-100/60">
-                            {recentFailure.failure.message}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setRecentFailure(null)}
-                        className="shrink-0 text-[11px] text-rose-100/60 hover:text-rose-50"
-                      >
-                        Dismiss
-                      </button>
-                    </div>
-                    {isPrivilegedUser && recentFailure.providerDetail ? (
-                      <details className="mt-2">
-                        <summary className="cursor-pointer text-[11px] text-rose-100/60 hover:text-rose-50">
-                          View provider error (admin)
-                        </summary>
-                        <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/40 p-3 text-[10px] leading-relaxed text-rose-100/80">
-                          {recentFailure.providerDetail}
-                        </pre>
-                      </details>
-                    ) : null}
-                  </div>
-                ) : null}
+                {failureBanner}
                 {visibleGenerations.length ? (
                   <>
                     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">

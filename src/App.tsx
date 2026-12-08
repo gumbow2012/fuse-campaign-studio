@@ -365,6 +365,14 @@ const App = () => (
               }
             />
             {/*
+              The v2 shell, rebuilt 2026-12-07. The first attempt was made the default and
+              rolled back the same morning because it re-implemented a SUBSET of the controls.
+              This one renders the identical `controlStack` constant the classic rail does, so
+              it cannot be missing anything. It stays on a preview route until Kade says
+              otherwise — the default is still classic, and flipping it is his call, not mine.
+            */}
+            <Route path="/preview/studio" element={<CustomerRoute><GenerationStudio variant="v2" /></CustomerRoute>} />
+            {/*
               Jewelry Studio, Outfit Swap, Campaign Director and Brand Drop were BuilderRoute
               — admins, devs and invited creators only, so a paying customer who found them
               was redirected to /app/templates and the mega nav would have linked them at a
