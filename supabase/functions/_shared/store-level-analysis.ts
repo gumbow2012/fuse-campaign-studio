@@ -15,21 +15,26 @@ import { parseStoreLevelWorld, storeLevelAnalysisPrompt, type StoreLevelBrand, t
 /** Runs the analysis. Throws rather than returning a half-built world. */
 export type { StoreLevelBrand };
 
-export async function analyseStoreLevelWorld(brand: StoreLevelBrand): Promise<StoreLevelWorld> {
+export type LogoCandidateImage = { mimeType: string; data: string };
+
+export async function analyseStoreLevelWorld(
+  brand: StoreLevelBrand,
+  logoImages: LogoCandidateImage[] = [],
+): Promise<StoreLevelWorld & { logoIndex: number }> {
   const apiKey = Deno.env.get("GEMINI_API_KEY");
   if (!apiKey) throw new Error("Store analysis is not configured.");
   if (!brand.productNames.length) throw new Error("That store did not list any products we can build a level from.");
   const ai = new GoogleGenAI({ apiKey });
-  const prompt = storeLevelAnalysisPrompt(brand);
+  const prompt = storeLevelAnalysisPrompt({ ...brand, logoCount: logoImages.length });
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const response = await ai.models.generateContent({
         model: Deno.env.get("GEMINI_ANALYSIS_MODEL")?.trim() || "gemini-3.6-flash",
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        contents: [{ role: "user", parts: [{ text: prompt }, ...logoImages.map((image) => ({ inlineData: image }))] }],
         config: { responseMimeType: "application/json", temperature: 0.4, maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: "low" } },
       });
-      return parseStoreLevelWorld(response.text ?? "", brand.productNames);
+      return parseStoreLevelWorld(response.text ?? "", brand.productNames, logoImages.length);
     } catch (error) {
       lastError = error;
     }

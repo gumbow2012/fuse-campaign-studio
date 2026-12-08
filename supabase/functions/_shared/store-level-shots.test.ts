@@ -199,3 +199,28 @@ describe("store level frame check", () => {
     expect(storeLevelCheckPrompt(w(), 8, "b", "B")).toContain("Never use image numbers");
   });
 });
+
+describe("logo selection inside the analysis", () => {
+  const withLogo = (extra: Record<string, unknown>) =>
+    parseStoreLevelWorld(JSON.stringify({ ...good, ...extra }), PRODUCTS, 3);
+
+  it("accepts a confident, in-range pick", () => {
+    expect(withLogo({ logoIndex: 1, logoConfident: true }).logoIndex).toBe(1);
+  });
+
+  it("refuses rather than shipping a guessed mark", () => {
+    expect(() => withLogo({ logoIndex: 1, logoConfident: false })).toThrow(/could not be identified confidently/);
+    expect(() => withLogo({ logoIndex: 7, logoConfident: true })).toThrow(/could not be identified confidently/);
+    expect(() => withLogo({ logoConfident: true })).toThrow(/could not be identified confidently/);
+  });
+
+  it("stays out of the way when no candidates were sent", () => {
+    expect(parseStoreLevelWorld(JSON.stringify(good), PRODUCTS).logoIndex).toBe(-1);
+  });
+
+  it("only asks for a logo when candidates exist", () => {
+    const brand = { storeName: "B", domain: "b.com", description: "d", productNames: PRODUCTS };
+    expect(storeLevelAnalysisPrompt({ ...brand, logoCount: 3 })).toContain("logoIndex");
+    expect(storeLevelAnalysisPrompt(brand)).not.toContain("logoIndex");
+  });
+});

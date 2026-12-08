@@ -44,6 +44,9 @@ import { HAT_FILM_CONTEXT_KEY } from "./hat-film-recipe.ts";
 import { BRAND_DROP_IDS, BRAND_DROP_RECIPE, brandDropContextForJob } from "./brand-drop.ts";
 import { brandDropStillPrompt, brandDropFrameUrls } from "./brand-drop-storyboard.ts";
 import { checkBrandDropStill } from "./brand-drop-qa.ts";
+import { STORE_LEVEL_CONTEXT, storeLevelContextForJob } from "./store-level-graph.ts";
+import { storeLevelStillPrompt } from "./store-level-shots.ts";
+import { checkStoreLevelStill } from "./store-level-qa.ts";
 import { probeMp4 as probeBrandDropMp4 } from "./mp4-source-audio-finish.ts";
 import { buildIdentityLockedPrompt } from "./identity-lock.ts";
 import {
@@ -982,6 +985,9 @@ export async function completeAsyncStep(
     const check = await checkBrandDropStill(admin, step, requestId, args.outputUrl);
     if (check.handled) { await finalizeJobIfTerminal(admin, step.job_id); return; }
     if (check.payload) step.output_payload = check.payload;
+    const storeCheck = await checkStoreLevelStill(admin, step, requestId, args.outputUrl);
+    if (storeCheck.handled) { await finalizeJobIfTerminal(admin, step.job_id); return; }
+    if (storeCheck.payload) step.output_payload = storeCheck.payload;
   }
 
   const falTelemetry = step.provider_model
@@ -1069,15 +1075,17 @@ export async function reconcileRunningSteps(admin: AdminClient, jobId: string) {
   const { data: jobRow } = await admin.from("execution_jobs").select("input_payload").eq("id", jobId).maybeSingle();
   const isHatFilm = Boolean((jobRow as any)?.input_payload?.[HAT_FILM_CONTEXT_KEY]);
   const isBrandDrop = Boolean((jobRow as any)?.input_payload?.__brand_drop_context);
+  const isStoreLevel = Boolean((jobRow as any)?.input_payload?.[STORE_LEVEL_CONTEXT]);
   // Hat: a clip waiting on its product check is "running" with no request id on purpose; only a
   // clip stuck past the check claim is treated as interrupted (the gate decides who submits it).
-  const interruptedAfterMs = isHatFilm || (jobRow as any)?.input_payload?.__brand_drop_context ? QA_CLAIM_MS : 20_000;
+  const interruptedAfterMs = isHatFilm || isStoreLevel || (jobRow as any)?.input_payload?.__brand_drop_context ? QA_CLAIM_MS : 20_000;
   // Hat: a provider refusal seen here (result lookup / failed status) gets the same bounded resubmit.
   const hatRefusal = async (step: StepRow, detail: string) =>
     isHatFilm && !!step.provider_request_id && await retryHatProviderRefusal(admin, step as any, step.provider_request_id, detail);
 
   for (const rawStep of runningSteps as StepRow[]) {
     if (isBrandDrop && rawStep.output_payload?.brand_drop_qa_claim && Date.now()-Number(rawStep.output_payload.brand_drop_qa_claimed_at)<180000) continue;
+    if (isStoreLevel && rawStep.output_payload?.store_level_qa_claim && Date.now()-Number(rawStep.output_payload.store_level_qa_claimed_at)<180000) continue;
     if (!rawStep.provider_request_id) {
       const startedAt = rawStep.started_at ? new Date(rawStep.started_at).getTime() : null;
       const stalledMs = startedAt ? Date.now() - startedAt : 0;
@@ -1443,6 +1451,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
   // Hat Brand Film (opt-in by node metadata): one immutable compiled context per run.
   const hatFilm = await ensureHatFilmContext(admin, job as any, nodes as any);
   const brandDrop = brandDropContextForJob(job as any, nodes as any);
+  const storeLevel = storeLevelContextForJob(job as any, nodes as any);
 
   /**
    * FT10 — cast is OFF unless the run persisted a cast runtime. Legacy jobs skip
@@ -1640,7 +1649,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
 
 
       const retroShot = node.node_type === "image_gen" ? retroEquipShot(node.prompt_config) : undefined;
-      if (brandDrop || retroShot) {
+      if (brandDrop || storeLevel || retroShot) {
         const {data: claimed, error: claimError} = await admin.from("execution_steps").update({status:"running",started_at:new Date().toISOString()})
           .eq("id",step.id).eq("status","pending").select("id").maybeSingle();
         if (claimError) throw new Error(claimError.message);
@@ -1671,10 +1680,14 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
           const hatStill = hatFilmPrompt(hatFilm, node as any);
           const hatCorrection = hatStill ? await hatFilmCorrection(admin, job.id, (node as any).prompt_config?.hat_film_shot) : null;
           const brandStill = brandDrop ? brandDropStillPrompt(brandDrop, Number(node.prompt_config?.brand_drop_shot)) : null;
+          const storeStill = storeLevel
+            ? storeLevelStillPrompt(storeLevel.world, Number(node.prompt_config?.store_level_shot),
+                node.prompt_config?.store_level_half === "b" ? "b" : "a", storeLevel.brand, storeLevel.description)
+            : null;
           const retroWords = Array.isArray(step.output_payload?.retro_lettering_words)
             ? (step.output_payload!.retro_lettering_words as unknown[]).filter((w): w is string => typeof w === "string")
             : [];
-          const prompt = (retroShot ? `${retroEquipPrompt(retroShot)}${retroLetteringCorrection(retroWords)}` : null) ?? brandStill ?? (hatStill ? (hatCorrection ? `${hatStill} ${hatCorrection}` : hatStill) : null) ??
+          const prompt = (retroShot ? `${retroEquipPrompt(retroShot)}${retroLetteringCorrection(retroWords)}` : null) ?? storeStill ?? brandStill ?? (hatStill ? (hatCorrection ? `${hatStill} ${hatCorrection}` : hatStill) : null) ??
             lockPrompt(fillInputPlaceholders(resolveNodePrompt(node, promptEdgesByTarget.get(node.id) ?? [], nodeMap), jobInputs, nodeMap as any));
           const referenceAsset = getNodeReferenceAsset(node, assetMap);
           if (referenceAsset?.type === "video" || orderedParamEntries.some(([, value]) => value.type === "video")) {
@@ -1684,7 +1697,7 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
             .map(([, value]) => value.url)
             .filter(Boolean);
           if (brandStill && !orderedInputs[0]) throw new Error("Fixed storyboard reference is missing.");
-          const effectiveInputs = (retroShot ? orderedInputs : null) ?? (brandStill && brandDrop ? [orderedInputs[0], ...brandDrop.imageUrls] : null) ?? hatFilmStillInputs(hatFilm, node as any, nodes as any, (id) => resolved.get(id)?.url) ??
+          const effectiveInputs = (retroShot ? orderedInputs : null) ?? (storeStill ? orderedInputs : null) ?? (brandStill && brandDrop ? [orderedInputs[0], ...brandDrop.imageUrls] : null) ?? hatFilmStillInputs(hatFilm, node as any, nodes as any, (id) => resolved.get(id)?.url) ??
             (referenceAsset ? [referenceAsset.url, ...orderedInputs] : orderedInputs);
 
           if (!prompt) {
@@ -1791,7 +1804,12 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
         }
       } else if (node.node_type === "video_gen") {
         try {
-          const prompt = brandDrop?.prompt ?? hatFilmPrompt(hatFilm, node as any) ??
+          const storeClip = storeLevel
+            ? "Animate smoothly from the first frame to the last. Hold the game look of the frames exactly: "
+              + "same character, same clothing, same room, same products, same low-polygon rendering. "
+              + "One continuous camera move, no cut, no new objects, no text or letterforms appearing."
+            : null;
+          const prompt = storeClip ?? brandDrop?.prompt ?? hatFilmPrompt(hatFilm, node as any) ??
             lockPrompt(fillInputPlaceholders(resolveNodePrompt(node, promptEdgesByTarget.get(node.id) ?? [], nodeMap), jobInputs, nodeMap as any));
           const initImageUrl = params.get("init_image")?.url ??
             params.get("start_frame_image")?.url ??
@@ -1869,6 +1887,22 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
             .filter(([, value]) => value.type === "video")
             .map(([, value]) => value.url).filter(Boolean);
           if (brandDrop && resolvedImageInputs.length !== 20) throw new Error("All 20 rebranded storyboard frames must finish before animation.");
+          if (storeLevel) {
+            // Self-serve: one bad frame means a broken reel, so no clip is paid
+            // for until every frame is finished and has passed its check.
+            const { data: frames, error: framesError } = await admin
+              .from("execution_steps")
+              .select("node_id,status,output_payload,nodes!execution_steps_node_id_fkey(node_type)")
+              .eq("job_id", job.id);
+            if (framesError) throw new Error(framesError.message);
+            const stills = (frames ?? []).filter((f: any) => f.nodes?.node_type === "image_gen");
+            if (stills.length !== 20) throw new Error("All 20 Store Level frames must exist before animation.");
+            const unready = stills.filter((f: any) => f.status !== "complete" || f.output_payload?.store_level_qa?.pass !== true);
+            if (unready.length) {
+              throw new Error("All 20 Store Level frames must pass the character and brand check before animation; "
+                + unready.length + " have not.");
+            }
+          }
           if (brandDrop) {
             const {data: checkedFrames,error: checkError}=await admin.from("execution_steps").select("node_id,status,output_payload").eq("job_id",job.id);
             if(checkError) throw new Error(checkError.message);
