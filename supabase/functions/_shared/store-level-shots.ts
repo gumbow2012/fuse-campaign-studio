@@ -49,6 +49,12 @@ export const STORE_LEVEL_STYLE =
   "Negative: no PBR, no ray tracing, no photorealism, no cinematic depth blur, no modern UI, " +
   "no cel shading, no outlines, no painterly or cartoon rendering, no 8-bit pixel art.";
 
+/** The EQUIP beat wears whatever the OBTAIN beat picked up; it has no product of its own. */
+export const EQUIP_SHOT = 5;
+export const PICKUP_SHOT = 4;
+export const productForShot = (world: StoreLevelWorld, shotId: number) =>
+  world.heroProducts.find((p) => p.shot === (shotId === EQUIP_SHOT ? PICKUP_SHOT : shotId));
+
 const clamp = (value: unknown, max: number) =>
   String(value ?? "").replace(/<[^>]*>/g, " ").replace(/[^\p{L}\p{N} ,.'&/:-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -64,9 +70,14 @@ export function parseStoreLevelWorld(
     .map((entry: Record<string, unknown>) => ({ name: clamp(entry?.name, 80), shot: Number(entry?.shot) }))
     // Only real SKUs off the storefront ever reach a prompt.
     .filter((entry: { name: string; shot: number }) =>
-      allowed.has(entry.name.toLowerCase()) && Number.isInteger(entry.shot) && entry.shot >= 4 && entry.shot <= 9)
+      allowed.has(entry.name.toLowerCase()) && Number.isInteger(entry.shot) && entry.shot >= 4 && entry.shot <= 9
+      && entry.shot !== EQUIP_SHOT)
     .slice(0, 6);
   if (heroProducts.length < 1) throw new Error("The store analysis did not match any real product from the storefront.");
+  // Shots 4 and 5 are one gag: pick up a thing, then wear it. Without a pickup there is nothing to equip.
+  if (!heroProducts.some((p: { shot: number }) => p.shot === PICKUP_SHOT)) {
+    heroProducts[0].shot = PICKUP_SHOT;
+  }
   const zones = (Array.isArray(raw.zones) ? raw.zones : []).map((z: unknown) => clamp(z, 60)).filter(Boolean).slice(0, 4);
   const world: StoreLevelWorld = {
     city: clamp(raw.city, 60),
@@ -99,7 +110,7 @@ export function storeLevelStillPrompt(
 ): string {
   const shot = STORE_LEVEL_SHOTS.find((s) => s.id === shotId);
   if (!shot) throw new Error("Unknown Store Level shot " + shotId + ".");
-  const product = world.heroProducts.find((p) => p.shot === shotId);
+  const product = productForShot(world, shotId);
   const zone = world.zones[Math.min(world.zones.length - 1, Math.floor((shotId - 1) / 3))];
   const motion = half === "a" ? "Start of the shot." : "End of the same shot, camera moved a little further along the same move; same room, same player, same products.";
   return [
@@ -136,7 +147,7 @@ export type StoreLevelBrand = {
   productNames: string[];
 };
 
-const BEATS = STORE_LEVEL_SHOTS.filter((s) => s.id >= 4 && s.id <= 9)
+const BEATS = STORE_LEVEL_SHOTS.filter((s) => s.id >= 4 && s.id <= 9 && s.id !== EQUIP_SHOT)
   .map((s) => s.id + " = " + s.beat)
   .join(", ");
 
@@ -158,7 +169,7 @@ export function storeLevelAnalysisPrompt(brand: StoreLevelBrand): string {
     "- storefront: the shop building itself in one sentence: size, storey count, facade material, sign type.",
     "- materials: floor, wall and lighting materials inside, comma separated.",
     "- zones: exactly four interior zones, two to four words each.",
-    "- heroProducts: between 3 and 6 entries. `name` MUST be copied character for character from the product list below; anything else is discarded. `shot` is which beat it appears on, from: " + BEATS + ". One product per shot, no repeats.",
+    "- heroProducts: between 3 and 5 entries, and one of them MUST be on shot 4. Shot 5 is the player wearing whatever shot 4 picked up, so never assign a product to shot 5. `name` MUST be copied character for character from the product list below; anything else is discarded. `shot` is which beat it appears on, from: " + BEATS + ". One product per shot, no repeats.",
     "- ctaKeyword: one word, A-Z and digits only, up to 16 characters, that a viewer would comment to ask for this. Usually the brand name.",
     ...(brand.logoCount
       ? ["- logoIndex: which attached image is the brand's real logo or wordmark, counting from 0. Set logoConfident false if none of them clearly is one. A product photo, a model shot or a payment icon is NOT a logo."]
@@ -210,7 +221,7 @@ export function storeLevelEdl(): StoreLevelSegment[] {
 export function storeLevelCheckPrompt(world: StoreLevelWorld, shotId: number, half: "a" | "b", brand: string): string {
   const shot = STORE_LEVEL_SHOTS.find((s) => s.id === shotId);
   if (!shot) throw new Error("Unknown Store Level shot " + shotId + ".");
-  const product = world.heroProducts.find((p) => p.shot === shotId);
+  const product = productForShot(world, shotId);
   return [
     "Judge one generated game frame, shot " + shotId + "/10 " + half + " (" + shot.beat + ").",
     "Images in order: 1 PLAYER MODEL SHEET (the authority on who the character is),",

@@ -7,6 +7,7 @@ import {
   parseStoreLevelWorld,
   storeLevelAnalysisPrompt,
   storeLevelCheckPrompt,
+  productForShot,
   storeLevelHud,
   storeLevelStillPrompt,
   type StoreLevelWorld,
@@ -222,5 +223,38 @@ describe("logo selection inside the analysis", () => {
     const brand = { storeName: "B", domain: "b.com", description: "d", productNames: PRODUCTS };
     expect(storeLevelAnalysisPrompt({ ...brand, logoCount: 3 })).toContain("logoIndex");
     expect(storeLevelAnalysisPrompt(brand)).not.toContain("logoIndex");
+  });
+});
+
+describe("the pickup and the equip are one gag", () => {
+  const w = (hero: Array<{ name: string; shot: number }>) =>
+    parseStoreLevelWorld(JSON.stringify({ ...good, heroProducts: hero }), PRODUCTS);
+
+  it("wears on shot 5 exactly what was picked up on shot 4", () => {
+    const world = w([{ name: "Angels 6.0", shot: 4 }, { name: "Denver hat", shot: 6 }]);
+    expect(productForShot(world, 5)?.name).toBe("Angels 6.0");
+    expect(storeLevelStillPrompt(world, 5, "a", "Beisbol", "f")).toContain("Beisbol Angels 6.0");
+  });
+
+  it("never lets the analysis spend a product on the equip beat", () => {
+    const world = w([{ name: "Angels 6.0", shot: 5 }, { name: "Denver hat", shot: 6 }]);
+    expect(world.heroProducts.some((p) => p.shot === 5)).toBe(false);
+  });
+
+  it("promotes a product to the pickup beat when the analysis forgot one", () => {
+    const world = w([{ name: "Denver hat", shot: 7 }]);
+    expect(productForShot(world, 4)?.name).toBe("Denver hat");
+    expect(productForShot(world, 5)?.name).toBe("Denver hat");
+  });
+
+  it("checks the equip frame against the product it should be wearing", () => {
+    const world = w([{ name: "Angels 6.0", shot: 4 }]);
+    expect(storeLevelCheckPrompt(world, 5, "a", "Beisbol")).toContain("Beisbol Angels 6.0");
+  });
+
+  it("stops offering shot 5 to the analysis", () => {
+    const prompt = storeLevelAnalysisPrompt({ storeName: "B", domain: "b.com", description: "d", productNames: PRODUCTS });
+    expect(prompt).not.toContain("5 = Equip");
+    expect(prompt).toContain("never assign a product to shot 5");
   });
 });
