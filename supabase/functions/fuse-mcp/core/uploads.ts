@@ -33,9 +33,22 @@ function safeName(name: string): string {
   return String(name ?? "file").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "file";
 }
 
-function publicStyleUrl(path: string): string {
-  return `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${BUCKET}/${path}`;
+/**
+ * fuse-assets is a PRIVATE bucket, so an /object/public/ URL on it returns
+ * `404 NoSuchBucket` — Supabase will not admit the bucket exists. Minting those
+ * here silently broke every MCP campaign whose inputs came from an upload
+ * session: the runner was handed URLs that could never be fetched. Inputs are
+ * signed at run time in draftInputs() instead, from the stored storage_path.
+ *
+ * Kept only so an attach response still has something human-readable to show;
+ * nothing downstream may fetch it.
+ */
+function displayPathFor(path: string): string {
+  return `${BUCKET}/${path}`;
 }
+
+/** Long enough for a queued run to start and for the provider to fetch. */
+const INPUT_URL_TTL_SECONDS = 6 * 60 * 60;
 
 export async function createUploadSession(admin: Admin, auth: AuthContext, args: {
   template_slug: string;
@@ -243,7 +256,7 @@ export async function attachUploadedAssets(admin: Admin, auth: AuthContext, args
     attached[f.input_key] = {
       asset_id: crypto.randomUUID(),
       storage_path: path,
-      url: publicStyleUrl(path),
+      storage_display: displayPathFor(path),
       file_name: safeName(f.original_file_name ?? path.split("/").pop() ?? "file"),
       mime_type: meta.mime,
       bytes,
@@ -266,8 +279,18 @@ export async function attachUploadedAssets(admin: Admin, auth: AuthContext, args
 export async function draftInputs(admin: Admin, auth: AuthContext, draftId: string) {
   const { data: session } = await admin.from("mcp_upload_sessions").select("*").eq("id", draftId).maybeSingle();
   if (!session || (session as any).user_id !== auth.userId) throw new FuseError("NOT_FOUND", "Campaign draft not found");
-  const attached = ((session as any).attached ?? {}) as Record<string, { url: string }>;
+  const attached = ((session as any).attached ?? {}) as Record<string, { storage_path?: string; url?: string }>;
   const inputs: Record<string, string> = {};
-  for (const [k, v] of Object.entries(attached)) inputs[k] = v.url;
+  for (const [k, v] of Object.entries(attached)) {
+    // Drafts attached before the signing fix carry a dead public URL but the
+    // same storage_path, so sign from the path and ignore any stored url.
+    const path = v.storage_path;
+    if (!path) throw new FuseError("NOT_FOUND", `Attached input ${k} has no stored file.`);
+    const { data, error } = await admin.storage.from(BUCKET).createSignedUrl(path, INPUT_URL_TTL_SECONDS);
+    if (error || !data?.signedUrl) {
+      throw new FuseError("NOT_FOUND", `Attached input ${k} could not be read back from storage.`);
+    }
+    inputs[k] = data.signedUrl;
+  }
   return { session: session as any, inputs };
 }
