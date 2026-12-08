@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildStoreLevelGraph, clipId, isStoreLevelGraph, stillId, storeLevelInputs,
-  STORE_LEVEL_IDS, STORE_LEVEL_VERSION,
+  STORE_LEVEL_IDS, STORE_LEVEL_SLUG, STORE_LEVEL_VERSION,
   storeLevelRunInputs,
 } from "./store-level-graph";
 
@@ -33,6 +33,8 @@ describe("store level graph", () => {
     expect(version.is_active).toBe(false);
     expect(version.review_status).toBe("Unreviewed");
     expect(template.visibility).toBe("admins");
+    // Without a slug neither MCP run tool can address the template at all.
+    expect(template.slug).toBe(STORE_LEVEL_SLUG);
   });
 
   /**

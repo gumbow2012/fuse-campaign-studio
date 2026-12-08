@@ -20,6 +20,7 @@ import {
 
 export const STORE_LEVEL_CONTEXT = "__store_level_context";
 export const STORE_LEVEL_TEMPLATE = "7c1e3a90-5d22-4f81-9a63-0b7d41e55001";
+export const STORE_LEVEL_SLUG = "store-level";
 export const STORE_LEVEL_VERSION = "7c1e3a90-5d22-4f81-9a63-0b7d41e55002";
 export const STORE_LEVEL_IDS = {
   website: "7c1e3a90-5d22-4f81-9a63-0b7d41e55003",
@@ -193,6 +194,9 @@ export function buildStoreLevelGraph(characterAssetId: string, logoAssetId: stri
   return {
     template: {
       id: STORE_LEVEL_TEMPLATE, name: "Store Level — your shop as a PS2 game", visibility: "admins",
+      // The MCP run tools and the public template URL both key off slug, so a
+      // template without one cannot be started by anything but the admin UI.
+      slug: STORE_LEVEL_SLUG,
       description: "Paste a store link. We read the brand, build its shop as a PS2 game level in a city that fits it, and walk a player through it picking up real products.",
     },
     version: { id: STORE_LEVEL_VERSION, template_id: STORE_LEVEL_TEMPLATE, version_number: 1, is_active: false, review_status: "Unreviewed" },
