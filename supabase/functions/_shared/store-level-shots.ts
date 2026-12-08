@@ -187,3 +187,42 @@ export function storeLevelEdl(): StoreLevelSegment[] {
     return segment;
   });
 }
+
+/**
+ * The gate every still must pass before any clip is paid for.
+ * Reject list is the rejection history, not a wishlist.
+ */
+export function storeLevelCheckPrompt(world: StoreLevelWorld, shotId: number, half: "a" | "b", brand: string): string {
+  const shot = STORE_LEVEL_SHOTS.find((s) => s.id === shotId);
+  if (!shot) throw new Error("Unknown Store Level shot " + shotId + ".");
+  const product = world.heroProducts.find((p) => p.shot === shotId);
+  return [
+    "Judge one generated game frame, shot " + shotId + "/10 " + half + " (" + shot.beat + ").",
+    "Images in order: 1 PLAYER MODEL SHEET (the authority on who the character is),",
+    "2 BRAND LOGO as supplied, 3 GENERATED FRAME." + (product ? " 4 PRODUCT PHOTO as supplied." : ""),
+    "Return JSON {pass:boolean,correction:string}. Empty correction when it passes.",
+    "",
+    "PASS only if ALL of these hold in the generated frame:",
+    "- the player is the same build, same plain black tee, same grey jeans, same white low-tops as the model sheet",
+    "- the player's face stays anonymous, with no added facial detail",
+    "- the rendering is a low-polygon game frame: faceted geometry, flat or Gouraud shading",
+    "- the shop is credible retail architecture at human scale, products at true size",
+    "- there is NO text, lettering, signage copy, HUD, caption or watermark anywhere in the frame",
+    shotId <= 2
+      ? "- this is an EXTERIOR shot: the shop is seen from the street"
+      : "- this is an INTERIOR shot: the camera is inside the shop",
+    product
+      ? "- the product in frame is the supplied " + brand + " " + product.name + ", matching the product photo in shape, colour and artwork"
+      : "- no product is presented as a hero item in this shot",
+    shotId === 5 ? "- the product is WORN on the player's body, not held or on a stand" : "",
+    "",
+    "REJECT on any of: a different character or outfit from the model sheet; a photorealistic person;",
+    "a chibi, toy, doll or big-headed figure; cel shading, black outlines, halftone, painterly or cartoon",
+    "rendering; smooth modern CG or raytraced photorealism; any text or letterforms; a redrawn, restyled,",
+    "stretched or recoloured version of the supplied logo; a product that is not the supplied one;",
+    "a doll-house shop or a giant oversized product; warped anatomy, extra limbs, duplicated figures, blur.",
+    "",
+    "A correction must say precisely what to change, naming assets only as: model sheet, brand logo,",
+    "product photo, generated frame. Never use image numbers; the editing model sees a different order.",
+  ].filter(Boolean).join(" ");
+}

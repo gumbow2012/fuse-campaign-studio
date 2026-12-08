@@ -6,6 +6,7 @@ import {
   storeLevelEdl,
   parseStoreLevelWorld,
   storeLevelAnalysisPrompt,
+  storeLevelCheckPrompt,
   storeLevelHud,
   storeLevelStillPrompt,
   type StoreLevelWorld,
@@ -156,5 +157,45 @@ describe("store level edit decision list", () => {
     const edl = storeLevelEdl();
     const door = edl.find((s) => s.shotId === 2)!;
     expect(Math.min(...edl.map((s) => s.frames))).toBe(door.frames);
+  });
+});
+
+describe("store level frame check", () => {
+  const w = () => parseStoreLevelWorld(JSON.stringify(good), PRODUCTS);
+
+  it("makes the model sheet the authority on the character", () => {
+    expect(storeLevelCheckPrompt(w(), 1, "a", "Beisbol")).toContain("PLAYER MODEL SHEET");
+  });
+
+  it("names the supplied product only on the shot that has one", () => {
+    expect(storeLevelCheckPrompt(w(), 4, "a", "Beisbol")).toContain("Beisbol Angels 6.0");
+    expect(storeLevelCheckPrompt(w(), 7, "a", "Beisbol")).toContain("no product is presented");
+  });
+
+  it("requires the equip beat to show the product worn", () => {
+    expect(storeLevelCheckPrompt(w(), 5, "a", "B")).toContain("WORN on the player's body");
+    expect(storeLevelCheckPrompt(w(), 4, "a", "B")).not.toContain("WORN on the player's body");
+  });
+
+  it("knows which shots are outside", () => {
+    expect(storeLevelCheckPrompt(w(), 2, "a", "B")).toContain("EXTERIOR shot");
+    expect(storeLevelCheckPrompt(w(), 3, "a", "B")).toContain("INTERIOR shot");
+  });
+
+  it("rejects every look Kade has thrown out before", () => {
+    const prompt = storeLevelCheckPrompt(w(), 6, "a", "B");
+    for (const rejection of ["chibi", "toy", "doll", "cel shading", "black outlines", "halftone", "cartoon", "photorealistic"]) {
+      expect(prompt).toContain(rejection);
+    }
+  });
+
+  it("blocks text in the frame and any tampering with the logo", () => {
+    const prompt = storeLevelCheckPrompt(w(), 1, "a", "B");
+    expect(prompt).toContain("NO text");
+    expect(prompt).toContain("redrawn, restyled");
+  });
+
+  it("forbids image-number references, which the editor would misread", () => {
+    expect(storeLevelCheckPrompt(w(), 8, "b", "B")).toContain("Never use image numbers");
   });
 });
