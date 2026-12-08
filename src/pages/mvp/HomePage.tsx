@@ -42,6 +42,7 @@ import { Ps2Glyph } from "@/components/maddenai/ps2";
 import FeaturedCollabSection from "@/components/mvp/FeaturedCollabSection";
 import { VideoSpotlight } from "@/components/mvp/StudioSpotlights";
 import RetroPolySection from "@/components/mvp/RetroPolySection";
+import BrandLinkSection from "@/components/mvp/BrandLinkSection";
 
 import { track } from "@/lib/analytics/track";
 
@@ -741,6 +742,9 @@ export default function HomePage() {
         the "pick one, upload, run" pitch for anyone who scrolls past the engine.
       */}
       <RetroPolySection />
+
+      {/* Paste-a-store-link import. Public on purpose — see BrandLinkSection. */}
+      <BrandLinkSection />
 
       {/*
         1 · TEMPLATE-FIRST HERO (PS2 blue) — HIDDEN 2026-12-07 at Kade's call, once Retro PS2
