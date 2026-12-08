@@ -22,7 +22,7 @@ import { HAT_FILM_CONTEXT_KEY, missingHatFilmFields } from "../_shared/hat-film-
 import { BRAND_DROP_CONTEXT, isBrandDropGraph, brandDropInputs } from "../_shared/brand-drop.ts";
 import { prepareBrandDrop } from "../_shared/brand-drop-runtime.ts";
 import { prepareStoreLevel } from "../_shared/store-level-runtime.ts";
-import { isStoreLevelGraph, storeLevelInputs, STORE_LEVEL_CONTEXT } from "../_shared/store-level-graph.ts";
+import { isStoreLevelGraph, storeLevelInputs, storeLevelRunInputs, STORE_LEVEL_CONTEXT } from "../_shared/store-level-graph.ts";
 import {
   avatarIdentityImage,
   CAST_RUNTIME_KEY,
@@ -827,7 +827,12 @@ Deno.serve(async (req) => {
     const brandDrop = await prepareBrandDrop(admin, allVersionNodes as any, finalInputs, job.id, user?.id ?? "");
     const storeLevel = await prepareStoreLevel(admin, allVersionNodes as any, finalInputs, job.id);
     const dropPayload = brandDrop ? { ...castPayload, [BRAND_DROP_CONTEXT]: brandDrop } : castPayload;
-    const recipePayload = storeLevel ? { ...dropPayload, [STORE_LEVEL_CONTEXT]: storeLevel } : dropPayload;
+    // The logo node ships with a placeholder asset so the graph can be seeded before
+    // any store is known. Point it at the logo this run actually imported, or every
+    // still renders the placeholder while the gate judges it against the real one.
+    const recipePayload = storeLevel
+      ? { ...dropPayload, ...storeLevelRunInputs(storeLevel), [STORE_LEVEL_CONTEXT]: storeLevel }
+      : dropPayload;
     const basePayload = hatFilmContext ? { ...recipePayload, [HAT_FILM_CONTEXT_KEY]: hatFilmContext } : recipePayload;
     const { error: inputUpdateError } = await admin
       .from("execution_jobs")

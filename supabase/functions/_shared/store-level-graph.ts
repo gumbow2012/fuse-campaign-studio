@@ -70,6 +70,19 @@ export function storeLevelInputs(nodes: StoreLevelNode[], inputs: Record<string,
   return { website: url.toString() };
 }
 
+/**
+ * Graph defaults the run must override once the store has been read.
+ *
+ * The logo node carries a placeholder asset so the template can be seeded before
+ * any store is known. The executor prefers job input over a node's
+ * default_asset_id, so the imported logo has to be keyed by node id here — put it
+ * only in the context and every still renders the placeholder while the gate
+ * judges it against the real logo, which fails all twenty.
+ */
+export const storeLevelRunInputs = (context: StoreLevelContext): Record<string, string> => ({
+  [STORE_LEVEL_IDS.logo]: context.logo,
+});
+
 export function storeLevelContextForJob(
   job: { input_payload?: Record<string, unknown> | null },
   nodes: StoreLevelNode[],

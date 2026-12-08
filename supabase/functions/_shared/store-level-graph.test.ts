@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildStoreLevelGraph, clipId, isStoreLevelGraph, stillId, storeLevelInputs,
   STORE_LEVEL_IDS, STORE_LEVEL_VERSION,
+  storeLevelRunInputs,
 } from "./store-level-graph";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -112,5 +113,23 @@ describe("store level inputs", () => {
   it("rejects a missing or unusable link", () => {
     expect(() => storeLevelInputs(nodes, {})).toThrow();
     expect(() => storeLevelInputs(nodes, { website: "javascript:alert(1)" })).toThrow();
+  });
+});
+
+describe("run inputs override the seeded placeholders", () => {
+  const context = { logo: "system/jobs/abc/store-level/logo.png" } as never;
+
+  it("keys the imported logo by the logo node id", () => {
+    // The executor prefers job input over default_asset_id, and it looks the
+    // override up by node id. Keyed anywhere else it silently does nothing.
+    expect(storeLevelRunInputs(context)[STORE_LEVEL_IDS.logo])
+      .toBe("system/jobs/abc/store-level/logo.png");
+  });
+
+  it("leaves the locked character sheet on its seeded asset", () => {
+    // The anchor is a FUSE fixture, not something a run imports: it must keep
+    // coming from the node's default_asset_id.
+    expect(storeLevelRunInputs(context)).not.toHaveProperty(STORE_LEVEL_IDS.character);
+    expect(storeLevelRunInputs(context)).not.toHaveProperty(STORE_LEVEL_IDS.avatar);
   });
 });
