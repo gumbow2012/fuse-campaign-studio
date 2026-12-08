@@ -180,13 +180,18 @@ export function parseStoreLevelWorld(
    * videos do and the thing the old template missed hardest. Same no-invented-products
    * rule as the hero list; fall back to the pickup product so there is always something.
    */
-  const outfitProducts = (Array.isArray(raw.outfitProducts) ? raw.outfitProducts : [])
+  const pickup = heroProducts.find((p: { shot: number }) => p.shot === PICKUP_SHOT)!.name;
+  const named = (Array.isArray(raw.outfitProducts) ? raw.outfitProducts : [])
     .map((n: unknown) => clamp(n, 80))
-    .filter((n: string) => allowed.has(n.toLowerCase()))
-    .slice(0, 2);
-  if (!outfitProducts.length) {
-    outfitProducts.push(heroProducts.find((p: { shot: number }) => p.shot === PICKUP_SHOT)!.name);
-  }
+    .filter((n: string) => allowed.has(n.toLowerCase()));
+  /**
+   * MEASURED on the first live frame of shot 4: the player stood reaching for a hat he
+   * was already wearing, because the outfit and the pickup were the same SKU. Prefer any
+   * other wearable the analysis named; only wear the pickup when the store gave us
+   * nothing else, which is honest for a one-product shop.
+   */
+  const outfitProducts = named.filter((n: string) => n.toLowerCase() !== pickup.toLowerCase()).slice(0, 2);
+  if (!outfitProducts.length) outfitProducts.push(named[0] ?? pickup);
   const zones = (Array.isArray(raw.zones) ? raw.zones : []).map((z: unknown) => clamp(z, 60)).filter(Boolean).slice(0, 4);
   const world: StoreLevelWorld = {
     city: clamp(raw.city, 60),
@@ -389,7 +394,7 @@ export function storeLevelAnalysisPrompt(brand: StoreLevelBrand): string {
     "- exteriorLight: one committed lighting condition outdoors, as a phrase, e.g. \"hard noon sun throwing short black shadows\" or \"deep purple dusk with warm streetlamp pools\". Never flat or overcast.",
     "- interiorLight: one committed lighting condition indoors, as a phrase. Never flat even fill.",
     "- zones: exactly four interior zones, two to four words each.",
-    "- outfitProducts: one or two wearable products the player wears in EVERY shot. `name` MUST be copied character for character from the product list. Prefer the brand's most recognisable wearables; skip pins, stickers and accessories that would not read at distance.",
+    "- outfitProducts: one or two wearable products the player wears in EVERY shot. `name` MUST be copied character for character from the product list. Prefer the brand's most recognisable wearables; skip pins, stickers and accessories that would not read at distance. Do NOT pick the same product you put on shot 4 — he picks that one up during the level, so he cannot already be wearing it.",
     "- heroProducts: between 3 and 5 entries, and one of them MUST be on shot 4. Shot 5 is the player wearing whatever shot 4 picked up, so never assign a product to shot 5. `name` MUST be copied character for character from the product list below; anything else is discarded. `shot` is which beat it appears on, from: " + BEATS + ". One product per shot, no repeats.",
     "- ctaKeyword: one word, A-Z and digits only, up to 16 characters, that a viewer would comment to ask for this. Usually the brand name.",
     ...(brand.logoCount

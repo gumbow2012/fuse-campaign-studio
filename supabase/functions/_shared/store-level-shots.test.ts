@@ -428,3 +428,27 @@ describe("clamping the analysis output", () => {
     expect(w.city).toBe("a".repeat(60));
   });
 });
+
+describe("he cannot already be wearing what he picks up", () => {
+  it("prefers an outfit product that is not the shot 4 pickup", () => {
+    const w = parseStoreLevelWorld(JSON.stringify({
+      ...good,
+      outfitProducts: ["Angels 6.0", "Denver hat"],
+      heroProducts: [{ name: "Angels 6.0", shot: 4 }],
+    }), PRODUCTS);
+    expect(w.outfitProducts).toEqual(["Denver hat"]);
+    expect(storeLevelStillPrompt(w, 4, "a", "Beisbol", "f")).toContain("wearing Beisbol Denver hat");
+  });
+
+  it("wears the pickup anyway when the store sells nothing else wearable", () => {
+    const w = parseStoreLevelWorld(JSON.stringify({
+      ...good, outfitProducts: ["Angels 6.0"], heroProducts: [{ name: "Angels 6.0", shot: 4 }],
+    }), PRODUCTS);
+    expect(w.outfitProducts).toEqual(["Angels 6.0"]);
+  });
+
+  it("tells the analysis not to make that choice in the first place", () => {
+    const prompt = storeLevelAnalysisPrompt({ storeName: "B", domain: "b.com", description: "d", productNames: PRODUCTS });
+    expect(prompt).toContain("he picks that one up during the level");
+  });
+});
