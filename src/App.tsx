@@ -45,6 +45,7 @@ import AdminCreatorPayouts from "@/pages/AdminCreatorPayouts";
 import AdminFuseCast from "@/pages/AdminFuseCast";
 import AdminTemplateImport from "@/pages/AdminTemplateImport";
 import AdminJuniorMedia from "@/pages/AdminJuniorMedia";
+import JuniorSite from "@/pages/JuniorSite";
 import AdminTemplateFactory from "@/pages/AdminTemplateFactory";
 import AdminMerchandising from "@/pages/AdminMerchandising";
 import AdminAdLinks from "@/pages/AdminAdLinks";
@@ -454,6 +455,7 @@ const App = () => (
                 </AdminRoute>
               }
             />
+            <Route path="/s/:slug" element={<JuniorSite />} />
             <Route
               path="/admin/junior"
               element={
