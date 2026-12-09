@@ -29,7 +29,19 @@ export const STORE_LEVEL_RECIPE = "store_level@2";
 export const STORE_LEVEL_IMAGE_MODEL = "retro-ps2";
 
 /** Drawn on every beat but the end card, like the Corteiz and BAPE references. */
-const MINIMAP = "bottom left, a small square minimap with a compass arrow";
+const MINIMAP = "bottom left, a small square minimap with a cyan compass arrow";
+
+/**
+ * One HUD look, pinned, because nothing had ever specified one.
+ *
+ * On the first finished reel the caption bar came back in a pixel mono face on shots 1, 6,
+ * 7 and 9 and in a SERIF on 3 and 5, and the minimap arrow came back white, cyan, red and
+ * yellow across the ten shots. Each frame is drawn by its own call with no sight of its
+ * neighbours, so an unspecified HUD is re-invented ten times. A per-frame check cannot see
+ * drift between frames; only a fixed spec can remove it.
+ */
+const HUD_STYLE = "Every HUD element in every shot shares one look: pixel monospace lettering,"
+  + " white on a dark translucent panel with a thin cyan border. Never a serif or decorative face.";
 
 /**
  * Ten beats, start + end frame each = 20 stills, 10 clips.
@@ -43,7 +55,7 @@ export const STORE_LEVEL_SHOTS = [
     id: 1, beat: "Exterior establishing",
     action: "the player seen from behind, mid-stride, walking toward the doorway with one foot lifted, his long shadow thrown across the ground",
     scene: "wide third-person exterior, the whole storefront in frame, low-poly traffic and pedestrians along the street",
-    hud: ["top left in small caps, the location label {CHAPTER} with CHAPTER 01 on the line beneath it", MINIMAP],
+    hud: ["top left in small caps, the location label {CHAPTER} with LEVEL 01 on the line beneath it", MINIMAP],
   },
   {
     id: 2, beat: "Approach the door",
@@ -61,7 +73,7 @@ export const STORE_LEVEL_SHOTS = [
     id: 4, beat: "Hero product pickup",
     action: "the player seen from behind and slightly to one side, caught mid-reaction, one arm raised and reaching toward the floating product, weight back on his rear foot",
     scene: "the hero product floats unworn in mid-air at chest height, large and close to camera, slowly rotating, lit from beneath by a bright glowing cyan ring on the floor directly under it, cyan light spilling up onto the floor and the nearby fixtures. Nothing holds it: no plinth, no stand, no table, no hand",
-    hud: ["bottom centre, a cyan rounded rectangle reading \"[ X ] PRESS X TO PICK UP\"", MINIMAP],
+    hud: ["bottom centre, a cyan rounded rectangle reading \"[ X ] PICK UP\"", MINIMAP],
   },
   {
     id: 5, beat: "Equip",
@@ -253,7 +265,7 @@ export function storeLevelHudSentence(world: StoreLevelWorld, shotId: number): s
   const shot = STORE_LEVEL_SHOTS.find((s) => s.id === shotId);
   if (!shot) throw new Error("Unknown Store Level shot " + shotId + ".");
   const product = productForShot(world, shotId);
-  return "Game HUD drawn over the frame: " + shot.hud.map((e) => fillHud(e, world, product)).join("; ") + ".";
+  return "Game HUD drawn over the frame: " + shot.hud.map((e) => fillHud(e, world, product)).join("; ") + ". " + HUD_STYLE;
 }
 
 /** One still prompt. `half` is "a" (start frame) or "b" (end frame). */
@@ -503,7 +515,19 @@ export function storeLevelCheckPrompt(world: StoreLevelWorld, shotId: number, ha
     "- the player is the same build and the same person as the model sheet",
     "- the player is mid-action, not standing with his arms hanging at his sides",
     "- the rendering is a low-polygon game frame: faceted geometry, chunky forms",
-    "- the frame carries the described game HUD, drawn crisply and legibly",
+    "- the frame carries the described game HUD, drawn crisply and legibly, in pixel monospace"
+      + " lettering on a dark panel with a thin cyan border — never a serif or decorative face",
+    // Shipped at retries=0 on the first finished reel: a background jacket carried an invented
+    // script wordmark AND an invented "F" monogram. The avatar check forbids invented marks;
+    // this one only ever governed the PLAYER's garments, so set dressing was unpoliced. A
+    // fabricated logo handed to a customer as their own is the worst thing this template can do.
+    "- every mark on every garment and product in the frame, the stock on the racks and tables"
+      + " behind the player included, is either the supplied logo or artwork that appears on a"
+      + " supplied product photo; nothing carries an invented wordmark, monogram or slogan",
+    // Both mirror shots failed differently: one reflection had a different face and expression
+    // than the man in front of it, the other showed his back while he faced the camera.
+    "- if any mirror or reflective surface shows the player, it shows the SAME man, with the same"
+      + " face, and a reflection that agrees with the pose and the direction he is actually facing",
     shotId <= 2
       ? "- this is an EXTERIOR shot: the shop is seen from the street, and the building is itself made out of the brand rather than being a plain shop with a sign"
       : "- this is an INTERIOR shot: the camera is inside the shop, at human scale, with products at true size",
@@ -519,7 +543,11 @@ export function storeLevelCheckPrompt(world: StoreLevelWorld, shotId: number, ha
     "player's garments; a photorealistic person; a chibi, toy, doll or big-headed figure; smooth",
     "modern CG or raytraced photorealism; a redrawn, restyled, stretched or recoloured version of",
     "the supplied logo; a product that is not the supplied one; a hero product resting on a stand",
-    "when it should float; a missing or illegible HUD; garbled HUD lettering; a doll-house shop;",
+    "when it should float; a missing or illegible HUD; garbled HUD lettering; a serif or",
+    "decorative HUD face; an invented wordmark, monogram or slogan on any garment or product",
+    "in frame, background stock included; a reflection whose face, expression or facing",
+    "disagrees with the player standing in front of it; a doll-house shop; a head that is",
+    "detached from the neck, sunk into the shoulders, or turned further than a neck turns;",
     "warped anatomy, extra limbs, duplicated figures, blur.",
     "",
     "A correction must say precisely what to change, naming assets only as: model sheet, brand logo,",

@@ -523,3 +523,58 @@ describe("the gate on beat zero", () => {
     expect(prompt()).not.toMatch(/image 1\b|image 2\b/i);
   });
 });
+
+/**
+ * The first finished reel (job 941d4d4f, insomniavisuals.com) passed all 20 stills at
+ * retries=0 and still shipped four classes of defect. Each one below is a frame the old
+ * check had no clause to reject, or a string the spec itself authored wrong. They are
+ * pinned here because every one of them was invisible until someone watched the reel.
+ */
+describe("Store Level: defects the first finished reel shipped", () => {
+  const check = (shot: number) => storeLevelCheckPrompt(world(), shot, "a", "Beisbol");
+
+  it("polices invented marks on BACKGROUND stock, not just the player's own clothes", () => {
+    // Shot 8 shipped a background jacket wearing an invented script wordmark and an
+    // invented "F" monogram. The old clause only ever governed the player's garments.
+    const p = check(8);
+    expect(p).toContain("the stock on the racks and tables");
+    expect(p).toContain("nothing carries an invented wordmark, monogram or slogan");
+    expect(p).toContain("an invented wordmark, monogram or slogan on any garment or product");
+  });
+
+  it("holds a mirror to the man actually standing in front of it", () => {
+    // Shot 5: reflection had a different face. Shot 9: reflection showed his back while
+    // he faced camera. Neither is reachable by a rule about the player alone.
+    const p = check(9);
+    expect(p).toContain("it shows the SAME man, with the same face");
+    expect(p).toContain("agrees with the pose and the direction he is actually facing");
+    expect(p).toContain("a reflection whose face, expression or facing");
+  });
+
+  it("rejects a head that is not attached the way a head is", () => {
+    expect(check(7)).toContain("detached from the neck, sunk into the shoulders");
+  });
+
+  it("pins ONE HUD face, because a per-frame judge cannot see drift between frames", () => {
+    // Rendered mono on 1/6/7/9 and serif on 3/5. Ten independent calls, no shared spec.
+    for (const shot of [1, 3, 5, 7, 9]) {
+      expect(storeLevelHudSentence(world(), shot), `shot ${shot}`).toContain("pixel monospace lettering");
+    }
+    expect(check(3)).toContain("never a serif or decorative face");
+    expect(check(3)).toContain("a serif or decorative HUD face");
+  });
+
+  it("stops the HUD telling the player to press X twice", () => {
+    // Authored, not hallucinated: the spec itself read "[ X ] PRESS X TO PICK UP".
+    const hud = storeLevelHudSentence(world(), 4);
+    expect(hud).toContain("[ X ] PICK UP");
+    expect(hud).not.toContain("PRESS X TO PICK UP");
+  });
+
+  it("calls the progression unit the same word in both places", () => {
+    // Shot 1 said CHAPTER 01 while shot 8 said LEVEL 02.
+    expect(storeLevelHudSentence(world(), 1)).toContain("LEVEL 01");
+    expect(storeLevelHudSentence(world(), 1)).not.toContain("CHAPTER 01");
+    expect(storeLevelHudSentence(world(), 8)).toContain("LEVEL 02");
+  });
+});
