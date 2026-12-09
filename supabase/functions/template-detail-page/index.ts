@@ -63,7 +63,15 @@ Deno.serve(async (req) => {
           key: String(c.editor_slot_key ?? n.name),
           name: n.name,
           label: friendly(String(c.editor_label ?? n.name)),
-          expected: c.expected ?? "image",
+          // Nodes store this as `editor_expected`; plain `expected` is the legacy key and
+          // is absent on every node seeded since. Reading only the legacy one meant this
+          // endpoint reported "image" for EVERY field on every template, so a text field
+          // (a store link, a brand name) rendered as a file-upload box with the Generate
+          // button disabled. Catalog-listed templates were masked, because the detail page
+          // prefers the catalog's own schema and only falls back to this list; Store Level
+          // is not catalog-listed, so customers got the upload box and could not run it.
+          // Same precedence as getNodeEditorConfig in _shared/template-editor.ts.
+          expected: c.editor_expected ?? c.expected ?? "image",
           required: c.required !== false,
           sort_order: Number(c.sort_order ?? 0) || 0,
         });
