@@ -50,7 +50,7 @@ export function stillAddress(nodeId: string): { shot: number; half: "a" | "b" } 
   return null;
 }
 
-async function imagePart(url: string) {
+export async function imagePart(url: string) {
   const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw new Error("A frame check image could not be read.");
   const bytes = new Uint8Array(await response.arrayBuffer());

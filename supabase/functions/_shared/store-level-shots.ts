@@ -554,3 +554,98 @@ export function storeLevelCheckPrompt(world: StoreLevelWorld, shotId: number, ha
     "product photo, generated frame. Never use image numbers; the editing model sees a different order.",
   ].filter(Boolean).join(" ");
 }
+
+/* ── PS2 motion direction (pure half; the Gemini call lives in store-level-motion.ts) ── */
+
+/** The closed set. A camera that is not one of these is not a PS2 camera. */
+export const CAMERAS = {
+  locked: "The camera is bolted to a tripod and does not move at all.",
+  dolly_in: "The camera runs forward along a straight fixed rail at one constant speed.",
+  dolly_side: "The camera slides sideways along a straight fixed rail at one constant speed.",
+  orbit: "The camera swings a few degrees around the player on a fixed arc at one constant speed.",
+  follow: "The camera is pinned behind the player at a fixed distance and height and never changes either.",
+} as const;
+export type StoreLevelCamera = keyof typeof CAMERAS;
+
+/**
+ * What actually makes animation read as a sixth-generation console game, as opposed
+ * to video that merely contains low-poly geometry. Every clause here is something
+ * the smooth-interpolation clips got wrong.
+ */
+export const PS2_LAW = [
+  "This is in-engine animation from a PlayStation 2 era game, not film and not AI video.",
+  "Feet PLANT on the ground and push off; the player never slides, floats or glides.",
+  "If the player walks, it is a short looping walk cycle that repeats, the same few frames over.",
+  "Limbs are stiff and rotate at the joints; nothing bends softly or stretches.",
+  "No motion blur, no depth of field, no lens flare, no handheld shake, no rack focus.",
+  "Anything else that moves goes in a straight line at a constant speed, like scripted background traffic.",
+  "The geometry holds: nothing morphs, melts, warps or grows new parts between frames.",
+  "No new object, character, sign, logo or letterform appears that is not already in the frames.",
+  "Keep the same character, clothing, room, products and low-polygon rendering as the frames.",
+].join(" ");
+
+export const MOTION_FALLBACK: { camera: StoreLevelCamera; subject: string; ambient: string } = {
+  camera: "locked",
+  subject: "the player holds his pose with only the smallest idle shift of weight",
+  ambient: "nothing else moves",
+};
+
+/** Compose the final direction. The law is always present, whatever the model said. */
+export function composeMotionPrompt(slots: {
+  camera: StoreLevelCamera; subject: string; ambient: string;
+}): string {
+  return [
+    PS2_LAW,
+    CAMERAS[slots.camera],
+    "The player: " + slots.subject + ".",
+    "Elsewhere in frame: " + slots.ambient + ".",
+    "End on the composition of the final frame.",
+  ].join(" ");
+}
+
+/** Keep a model's free text short, single-clause and harmless to drop into a sentence. */
+function clause(value: unknown, fallback: string): string {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim().replace(/[.]+$/, "");
+  if (!text || text.length > 220) return fallback;
+  return text;
+}
+
+export function parseMotionSlots(raw: string): { camera: StoreLevelCamera; subject: string; ambient: string } {
+  let data: Record<string, unknown> = {};
+  try {
+    data = JSON.parse(raw.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()) as Record<string, unknown>;
+  } catch {
+    return MOTION_FALLBACK;
+  }
+  const camera = String(data.camera ?? "") as StoreLevelCamera;
+  return {
+    // An unsanctioned camera falls back to locked, never to whatever the model invented.
+    camera: camera in CAMERAS ? camera : MOTION_FALLBACK.camera,
+    subject: clause(data.subject, MOTION_FALLBACK.subject),
+    ambient: clause(data.ambient, MOTION_FALLBACK.ambient),
+  };
+}
+
+export function motionSlotPrompt(beat: string): string {
+  return [
+    "You are directing one shot of in-engine animation for a PlayStation 2 era game.",
+    "Two frames are attached: the FIRST frame the shot starts on, and the LAST frame it ends on.",
+    "This shot's beat is: " + beat + ".",
+    "",
+    "Decide how it moves, using only what you can see in the two frames.",
+    "Return strict JSON, no prose, exactly these keys:",
+    '{"camera":string,"subject":string,"ambient":string}',
+    "",
+    "Rules:",
+    "- camera: EXACTLY one of " + Object.keys(CAMERAS).join(", ") + ".",
+    "  Choose by comparing the frames. Same framing in both -> locked. Subject larger or",
+    "  nearer in the last -> dolly_in. Framing shifted left or right -> dolly_side.",
+    "  Player seen from a changed angle -> orbit. Player walking away from camera -> follow.",
+    "- subject: ONE short clause for what the player's body does, in the plain present tense.",
+    "  Say whether he walks, reaches, turns, holds still. If his feet are mid-stride in either",
+    "  frame he is walking and you must say so. Never say he glides, floats, drifts or slides.",
+    "- ambient: ONE short clause for what else in the frame moves, or exactly 'nothing else moves'.",
+    "  Only name things already visible in the frames.",
+    "- Never invent an object, a person, a cut or any text.",
+  ].join("\n");
+}

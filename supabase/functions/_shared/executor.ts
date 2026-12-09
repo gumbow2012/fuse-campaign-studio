@@ -46,7 +46,8 @@ import { BRAND_DROP_IDS, BRAND_DROP_RECIPE, brandDropContextForJob } from "./bra
 import { brandDropStillPrompt, brandDropFrameUrls } from "./brand-drop-storyboard.ts";
 import { checkBrandDropStill } from "./brand-drop-qa.ts";
 import { STORE_LEVEL_CONTEXT, storeLevelContextForJob } from "./store-level-graph.ts";
-import { storeLevelImageStep } from "./store-level-shots.ts";
+import { STORE_LEVEL_SHOTS, storeLevelImageStep } from "./store-level-shots.ts";
+import { storeLevelClipPrompt } from "./store-level-motion.ts";
 import { checkStoreLevelFrame, stillAddress } from "./store-level-qa.ts";
 import { probeMp4 as probeBrandDropMp4 } from "./mp4-source-audio-finish.ts";
 import { buildIdentityLockedPrompt } from "./identity-lock.ts";
@@ -1814,17 +1815,33 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
         }
       } else if (node.node_type === "video_gen") {
         try {
-          const storeClip = storeLevel
-            ? "Animate smoothly from the first frame to the last. Hold the game look of the frames exactly: "
-              + "same character, same clothing, same room, same products, same low-polygon rendering. "
-              + "One continuous camera move, no cut, no new objects, no text or letterforms appearing."
-            : null;
-          const prompt = storeClip ?? brandDrop?.prompt ?? hatFilmPrompt(hatFilm, node as any) ??
-            lockPrompt(fillInputPlaceholders(resolveNodePrompt(node, promptEdgesByTarget.get(node.id) ?? [], nodeMap), jobInputs, nodeMap as any));
           const initImageUrl = params.get("init_image")?.url ??
             params.get("start_frame_image")?.url ??
             [...params.values()][0]?.url;
           const endFrameUrl = params.get("end_frame_image")?.url;
+
+          // Store Level: the direction is written from THIS shot's own two frames.
+          // It used to be one sentence shared by all ten clips, and that sentence asked
+          // for "smooth" animation and "one continuous camera move" — so Kling delivered
+          // a cinematic dolly with the player sliding, no foot plants, no walk cycle.
+          // The frames look like a PS2 game; the clips looked like AI video of one.
+          // Must sit below the frame urls: there is nothing to look at above them.
+          const storeShotId = Number(node.prompt_config?.store_level_shot);
+          const storeMotion = storeLevel && Number.isFinite(storeShotId)
+            ? await storeLevelClipPrompt(
+              admin,
+              STORE_LEVEL_SHOTS.find((s) => s.id === storeShotId)?.beat ?? node.name,
+              [initImageUrl, endFrameUrl],
+            )
+            : null;
+          if (storeMotion) {
+            console.log(JSON.stringify({
+              store_level: "motion", job: job.id, step: step.id, shot: storeShotId,
+              camera: storeMotion.camera, source: storeMotion.source,
+            }));
+          }
+          const prompt = storeMotion?.prompt ?? brandDrop?.prompt ?? hatFilmPrompt(hatFilm, node as any) ??
+            lockPrompt(fillInputPlaceholders(resolveNodePrompt(node, promptEdgesByTarget.get(node.id) ?? [], nodeMap), jobInputs, nodeMap as any));
 
           // Hat Brand Film: automatic product check of the still BEFORE animation.
           // A clip back from a provider-refusal resubmit already passed its product check and was
@@ -2100,6 +2117,12 @@ export async function runGraphJob(admin: AdminClient, jobId: string) {
                 ...(step.input_payload ?? {}),
                 init_image: initImageUrl,
                 ...(endFrameUrl ? { end_frame_image: endFrameUrl } : {}),
+                // Auditing a clip means reading the words that made it. This was never
+                // recorded, so the audit page could show the output and not the cause.
+                prompt,
+                ...(storeMotion
+                  ? { store_level_motion: { camera: storeMotion.camera, subject: storeMotion.subject, ambient: storeMotion.ambient, source: storeMotion.source } }
+                  : {}),
                 aspect_ratio: effectiveAspect,
                 duration: effectiveDuration,
                 ...(isKlingModel
