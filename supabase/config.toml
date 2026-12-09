@@ -279,3 +279,6 @@ verify_jwt = false
 
 [functions.store-level-seed]
 verify_jwt = false
+
+[functions.junior-site]
+verify_jwt = false
