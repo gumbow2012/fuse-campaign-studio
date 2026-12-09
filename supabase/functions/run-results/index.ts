@@ -4,6 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { reconcileRunningSteps } from "../_shared/executor.ts";
 import { BRAND_DROP_TEMPLATE } from "../_shared/brand-drop.ts";
 import { reviewBrandDropVideo } from "../_shared/brand-drop-video-review.ts";
+import { applyStoreLevelEdl } from "../_shared/store-level-timeline.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const keyOf = (u: string) => (u?.match(/\/object\/(?:public|sign)\/fuse-assets\/(.+)$/)?.[1] ?? u ?? "").split("?")[0];
@@ -65,6 +66,8 @@ Deno.serve(async (req) => {
   if (!editProjectId && videoCount >= 1) {
     const { data: created } = await admin.rpc("create_edit_project_for_run", { p_job_id: runId });
     editProjectId = (created as string) ?? null;
+    // Only on the project we just created — never on one the customer has edited.
+    if (editProjectId) await applyStoreLevelEdl(admin, editProjectId, job.template_id);
   }
 
   const total = completed.length + failedRows.length;

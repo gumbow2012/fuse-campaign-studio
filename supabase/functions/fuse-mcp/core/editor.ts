@@ -5,6 +5,7 @@
 import type { Admin, AuthContext } from "../auth.ts";
 import { FuseError } from "../errors.ts";
 import { requireOwnedJob } from "./outputs.ts";
+import { applyStoreLevelEdl } from "../../_shared/store-level-timeline.ts";
 
 export async function ensureEditProject(admin: Admin, auth: AuthContext, runId: string) {
   await requireOwnedJob(admin, auth, runId);
@@ -17,6 +18,9 @@ export async function ensureEditProject(admin: Admin, auth: AuthContext, runId: 
       nextAction: "Call fuse_list_run_outputs to download the images.",
     });
   }
+  // Only on the project we just created — never on one the customer has edited.
+  const { data: job } = await admin.from("execution_jobs").select("template_id").eq("id", runId).maybeSingle();
+  await applyStoreLevelEdl(admin, created as string, (job as { template_id?: string } | null)?.template_id);
   const { data: fresh } = await admin.from("campaign_edit_projects").select("id,revision,name,aspect_ratio,status").eq("id", created as string).single();
   return fresh as any;
 }
