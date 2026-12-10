@@ -132,12 +132,21 @@ export default function AdminJuniorMedia() {
 
   async function addFiles(files: FileList | File[]) {
     if (!selected) return;
-    const list = Array.from(files).filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/"));
+    const isHeic = (f: File) => /heic|heif/i.test(f.type) || /\.(heic|heif)$/i.test(f.name);
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/") || isHeic(f));
     if (!list.length) return;
     setBusy("upload"); setErr(null);
     try {
       const assets = [];
-      for (const f of list) assets.push({ url: await uploadRunInputFile(f), name: f.name, type: f.type });
+      for (let f of list) {
+        if (isHeic(f)) {
+          // iPhone photos: browsers can't display HEIC, so store a JPEG.
+          const heic2any = (await import("heic2any")).default;
+          const out = await heic2any({ blob: f, toType: "image/jpeg", quality: 0.88 });
+          f = new File([Array.isArray(out) ? out[0] : out], f.name.replace(/\.(heic|heif)$/i, ".jpg"), { type: "image/jpeg" });
+        }
+        assets.push({ url: await uploadRunInputFile(f), name: f.name, type: f.type });
+      }
       await call("add_assets", { id: selected.id, assets });
       await openBrand(selected.id);
     } catch (e) { setErr(String(e)); } finally { setBusy(null); }
@@ -170,7 +179,7 @@ export default function AdminJuniorMedia() {
 
         {err && <div className="mb-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
 
-        <div className="grid gap-6 md:grid-cols-[320px_1fr]">
+        <div className="grid gap-6 md:grid-cols-[320px_minmax(0,1fr)]">
           {/* LEFT: new brand + list */}
           <div className="space-y-6">
             <Card>
@@ -300,14 +309,14 @@ export default function AdminJuniorMedia() {
                       onDrop={(e) => { e.preventDefault(); void addFiles(e.dataTransfer.files); }}
                       className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 text-center text-sm text-muted-foreground hover:bg-muted"
                     >
-                      <input type="file" multiple accept="image/*,video/*" className="hidden" onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }} />
+                      <input type="file" multiple accept="image/*,video/*,.heic,.heif" className="hidden" onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }} />
                       {busy === "upload" ? <Loader2 className="mb-2 h-6 w-6 animate-spin" /> : <Upload className="mb-2 h-6 w-6" />}
                       Drop in-store photos, food, logo, menu board, videos, or click to pick
                     </label>
                     {(() => {
                       const tags = new Map<string, any>((selected.asset_analysis?.items ?? []).map((it: any) => [it.url, it]));
                       const all = [
-                        ...(selected.assets ?? []).filter((a: any) => a?.url).map((a: any) => ({ url: a.url, type: a.type, src: "uploaded" })),
+                        ...(selected.assets ?? []).map((a: any, idx: number) => ({ url: a.url, type: a.type, name: a.name, src: "uploaded", idx })).filter((a: any) => a.url),
                         ...(selected.content?.images ?? []).map((a: any) => ({ url: a.url, src: a.source })),
                       ];
                       if (!all.length) return null;
@@ -316,10 +325,13 @@ export default function AdminJuniorMedia() {
                           {all.map((a, i) => {
                             const t = tags.get(a.url);
                             const video = String(a.type ?? "").startsWith("video/") || /\.(mp4|mov|webm|m4v)(\?|$)/i.test(a.url);
+                            const heic = /heic|heif/i.test(String(a.type ?? "")) || /\.(heic|heif)$/i.test(String((a as any).name ?? ""));
                             return (
                               <div key={i} className="overflow-hidden rounded-md border text-[10px]" title={t?.description}>
-                                {video ? <video src={a.url} className="aspect-square w-full object-cover" muted /> : <img src={a.url} alt="" className="aspect-square w-full object-cover" loading="lazy" />}
-                                <div className="flex justify-between px-1 py-0.5"><span>{t ? `${t.kind} → ${t.use_for}` : a.src}</span></div>
+                                {heic ? <div className="flex aspect-square w-full items-center justify-center bg-muted p-2 text-center text-destructive">HEIC can't display. Remove and drop it again (it converts to JPEG now).</div>
+                                  : video ? <video src={a.url} className="aspect-square w-full object-cover" muted /> : <img src={a.url} alt="" className="aspect-square w-full object-cover" loading="lazy" />}
+                                <div className="flex justify-between px-1 py-0.5"><span>{t ? `${t.kind} → ${t.use_for}` : a.src}</span>
+                                  {(a as any).idx !== undefined && <button type="button" className="text-muted-foreground hover:text-destructive" title="Remove" disabled={!!busy} onClick={() => void run("remove_asset", { index: (a as any).idx })}>✕</button>}</div>
                               </div>
                             );
                           })}
