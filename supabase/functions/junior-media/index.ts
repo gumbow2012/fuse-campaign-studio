@@ -14,6 +14,8 @@
  */
 
 import { GoogleGenAI, Type } from "https://esm.sh/@google/genai@1.29.0";
+import { fal } from "npm:@fal-ai/client";
+import { runImageEdit, TEXT_IMAGE_MODEL } from "../_shared/fal.ts";
 import {
   corsHeaders,
   createAdminClient,
@@ -209,6 +211,47 @@ async function askClaudeWebSearch(prompt: string): Promise<{ text: string; sourc
   return { text: text.trim(), sources: [...sources].map(([uri, title]) => ({ title, uri })), queries };
 }
 
+// ---------- Foreplay: long-running winning video ads (1 Foreplay credit per ad returned) ----------
+function foreplayNiche(niche: string | null): string[] {
+  const n = (niche ?? "").toLowerCase();
+  if (/taco|restaurant|food|grocery|bakery|cafe|coffee|bar\b/.test(n)) return ["food/drink"];
+  if (/tire|weld|electric|plumb|floor|roof|cemetery|repair|clean|landscap|hvac|auto/.test(n)) return ["service business"];
+  return [];
+}
+
+async function fetchForeplay(niche: string | null, query: string, limit = 10): Promise<{ ads: any[]; note: string }> {
+  const key = Deno.env.get("FOREPLAY_API_KEY")?.trim();
+  if (!key) return { ads: [], note: "Foreplay not connected (FOREPLAY_API_KEY)." };
+  const qs = new URLSearchParams({ display_format: "video", order: "longest_running", running_duration_min_days: "21", limit: String(limit) });
+  if (query) qs.set("query", query);
+  for (const n of foreplayNiche(niche)) qs.append("niches", n);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch(`https://public.api.foreplay.co/api/discovery/ads?${qs}`, { headers: { Authorization: key }, signal: controller.signal });
+    if (!res.ok) return { ads: [], note: `Foreplay ${res.status}.` };
+    const body = await res.json();
+    const ads = (body?.data ?? []).map((a: any) => ({
+      id: a.id, brand: a.name, headline: a.headline, description: String(a.description ?? "").slice(0, 300),
+      transcript: String(a.full_transcription ?? a.cards?.[0]?.full_transcription ?? "").slice(0, 700),
+      video: a.video ?? a.cards?.[0]?.video ?? null, thumbnail: a.thumbnail ?? a.cards?.[0]?.thumbnail ?? null,
+      running_days: a.running_duration?.days ?? a.running_duration ?? null, platform: a.publisher_platform, link: a.link_url,
+    }));
+    return { ads, note: `Pulled ${ads.length} long-running video ads from Foreplay${query ? ` for "${query}"` : ""}.` };
+  } catch (e) {
+    return { ads: [], note: `Foreplay error (${errorMessage(e)}).` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function foreplayBlock(ads: any[]): string {
+  if (!ads.length) return "";
+  return `\nLONG-RUNNING VIDEO ADS (still running after weeks = they convert). Study hooks, pacing and structure; never copy words:\n${
+    ads.map((a, i) => `${i + 1}. ${a.brand ?? ""}, running ${a.running_days ?? "?"} days. Headline: ${a.headline ?? ""}. Transcript: ${a.transcript || a.description || "(no audio)"}`).join("\n")
+  }\n`;
+}
+
 // ---------- Meta Ad Library (best-effort) ----------
 async function fetchAdLibrary(niche: string, location: string | null): Promise<{ ads: any[]; note: string }> {
   if (!META_TOKEN) return { ads: [], note: "No Meta token set — using Gemini niche playbook only." };
@@ -368,7 +411,8 @@ what we can film: ${brand.filmable ?? "whatever is on site"}
 ${brandFacts(brand)}
 
 NICHE RESEARCH:
-${JSON.stringify(research ?? {}, null, 1)}
+${JSON.stringify({ ...(research ?? {}), foreplay_ads: undefined }, null, 1)}
+${foreplayBlock(research?.foreplay_ads ?? [])}
 
 Produce exactly 3 videos, one of each type: "showcase" (reach), "story" (loyalty), "offer" (sales).
 For EACH video give:
@@ -454,7 +498,19 @@ function slugify(s: string): string {
 }
 
 // ---------- brand content: site crawl + Instagram + grounded web research ----------
-const ASSET_BUCKET = "fuse-assets"; // public bucket; scraped copies live under junior/<brandId>/
+const ASSET_BUCKET = "fuse-assets"; // PRIVATE bucket: hand out long-lived signed URLs, never public URLs
+const SIGNED_TTL = 60 * 60 * 24 * 365 * 5; // 5 years
+
+async function signedAssetUrl(admin: ReturnType<typeof createAdminClient>, path: string): Promise<string | null> {
+  const { data } = await admin.storage.from(ASSET_BUCKET).createSignedUrl(path, SIGNED_TTL);
+  return data?.signedUrl ?? null;
+}
+
+// "/object/public/fuse-assets/<path>" URLs (uploads, older rows) 404 on a private bucket.
+async function fixAssetUrl(admin: ReturnType<typeof createAdminClient>, url: string): Promise<string> {
+  const m = url.match(/\/storage\/v1\/object\/public\/fuse-assets\/([^?]+)/);
+  return m ? (await signedAssetUrl(admin, decodeURIComponent(m[1]))) ?? url : url;
+}
 const IMG_EXT = /\.(jpe?g|png|webp|avif|gif)(\?|#|$)/i;
 
 function absUrl(u: string, base: URL): string | null {
@@ -563,7 +619,8 @@ async function copyImages(
       const path = `junior/${brandId}/scraped-${i}.${type.split("/")[1].replace("jpeg", "jpg")}`;
       const { error } = await admin.storage.from(ASSET_BUCKET).upload(path, bytes, { contentType: type, upsert: true });
       if (error) return;
-      saved.push({ url: admin.storage.from(ASSET_BUCKET).getPublicUrl(path).data.publicUrl, source: c.source, source_url: c.url, i });
+      const signed = await signedAssetUrl(admin, path);
+      if (signed) saved.push({ url: signed, source: c.source, source_url: c.url, i });
     } catch { /* skip unreadable image */ } finally {
       clearTimeout(timer);
     }
@@ -803,8 +860,9 @@ async function handle(action: string, payload: any, admin: ReturnType<typeof cre
       if (error) throw new Error(error.message);
       const { ads, note } = await fetchAdLibrary(brand.niche ?? payload.niche ?? "local business", brand.location);
       const swipes = await getSwipes(admin, brand.niche ?? null);
-      const report = await askGeminiJson({ prompt: researchPrompt(brand.niche ?? "local business", brand.location, ads, swipes), schema: RESEARCH_SCHEMA, temperature: 0.5 });
-      const research = { ...report, source_note: note, ads_sampled: ads.length, references_used: swipes.map((s) => ({ url: s.url, platform: s.platform, title: s.title, note: s.note })), generated_at: new Date().toISOString() };
+      const fp = await fetchForeplay(brand.niche, payload.query ?? String(brand.niche ?? "").split(/[\/,(]/)[0].trim());
+      const report = await askGeminiJson({ prompt: researchPrompt(brand.niche ?? "local business", brand.location, ads, swipes) + foreplayBlock(fp.ads), schema: RESEARCH_SCHEMA, temperature: 0.5 });
+      const research = { ...report, source_note: `${note} ${fp.note}`, ads_sampled: ads.length, foreplay_ads: fp.ads, references_used: swipes.map((s) => ({ url: s.url, platform: s.platform, title: s.title, note: s.note })), generated_at: new Date().toISOString() };
       await admin.from("junior_brands").update({ research }).eq("id", brand.id);
       return { research };
     }
@@ -952,6 +1010,7 @@ DETECTED BRAND COLORS: ${JSON.stringify(a.palette?.length ? a.palette : brand.au
       const incoming = (Array.isArray(payload.assets) ? payload.assets : [])
         .filter((x: any) => typeof x?.url === "string" && /^https?:\/\//.test(x.url))
         .map((x: any) => ({ url: x.url, name: String(x.name ?? "").slice(0, 120), type: String(x.type ?? "") }));
+      for (const a of incoming) a.url = await fixAssetUrl(admin, a.url);
       const { data: brand, error } = await admin.from("junior_brands").select("assets").eq("id", payload.id).single();
       if (error) throw new Error(error.message);
       const assets = [...(Array.isArray(brand.assets) ? brand.assets : []), ...incoming];
@@ -1013,7 +1072,8 @@ offer to push: ${brand.deal ?? "?"}
 what we can film: ${brand.filmable ?? "whatever is on site"}
 ${brandFacts(brand)}
 
-NICHE RESEARCH: ${JSON.stringify(brand.research ?? {})}
+NICHE RESEARCH: ${JSON.stringify({ ...(brand.research ?? {}), foreplay_ads: undefined })}
+${foreplayBlock(brand.research?.foreplay_ads ?? [])}
 ${payload.direction ? `DIRECTION FROM KADE: ${payload.direction}` : ""}
 
 Break it down SECOND BY SECOND: beats of 1-2 seconds each (t_start/t_end in seconds, contiguous from 0 to duration_seconds, 15-22s total). For every beat give:
@@ -1030,6 +1090,47 @@ Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), a
       };
       await admin.from("junior_brands").update({ hero: saved }).eq("id", brand.id);
       return { hero: saved };
+    }
+    case "storyboard": {
+      // Real frames via fal Nano Banana Pro (~$0.15 each). Only runs on an explicit button press.
+      const target = payload.target === "scripts" ? "scripts" : "hero";
+      const { data: brand, error } = await admin.from("junior_brands").select("*").eq("id", payload.id).single();
+      if (error) throw new Error(error.message);
+      const doc = target === "hero" ? brand.hero : brand.scripts;
+      if (!doc) throw new Error(`Write the ${target === "hero" ? "hero script" : "scripts"} first.`);
+      const slots: { beat: any; frame: string; camera: string }[] = target === "hero"
+        ? (doc.beats ?? []).map((b: any) => ({ beat: b, frame: b.frame, camera: b.camera }))
+        : (doc.videos ?? []).flatMap((v: any) => (v.shots ?? []).map((sh: any) => ({ beat: sh, frame: sh.frame, camera: sh.shot })));
+      for (const x of slots) if (x.beat.image) x.beat.image = await fixAssetUrl(admin, x.beat.image);
+      const todo = slots.filter((x) => x.frame && (payload.redo || !x.beat.image));
+      const MAX = 30;
+      if (todo.length > MAX) throw new Error(`${todo.length} frames is over the ${MAX}-frame cap.`);
+      // Brand's own photos as references so food / truck / storefront look like theirs.
+      const tagged = (brand.asset_analysis?.items ?? []).filter((i: any) => i.url && ["food", "product", "storefront", "interior", "work_sample", "people"].includes(i.kind) && i.use_for !== "skip");
+      const refs = [...tagged.map((i: any) => i.url), ...(brand.content?.images ?? []).map((i: any) => i.url)].slice(0, 3);
+      const style = `Vertical 9:16 storyboard frame for a short-form video about ${brand.name}${brand.niche ? `, a ${brand.niche}` : ""}${brand.location ? ` in ${brand.location}` : ""}. Photorealistic, shot on a phone or small cinema camera, natural practical light, real people and real places, slightly imperfect like real footage. No text, no captions, no logos, no watermarks, no split screens.`;
+      let made = 0;
+      const failures: string[] = [];
+      await Promise.all(todo.map(async (x, i) => {
+        const prompt = `${style}\nShot: ${x.frame}\nCamera: ${x.camera ?? ""}${refs.length ? "\nMatch the real business shown in the reference photos (their food, truck/storefront, colours); do not copy the photos' framing." : ""}`;
+        try {
+          let url: string;
+          if (refs.length) url = await runImageEdit(prompt, refs, "9:16");
+          else {
+            const r: any = await fal.run(TEXT_IMAGE_MODEL, { input: { prompt, aspect_ratio: "9:16", output_format: "png" } });
+            url = (r?.data ?? r)?.images?.[0]?.url;
+            if (!url) throw new Error("no image url");
+          }
+          // Keep our own copy; provider URLs are not permanent.
+          const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+          const path = `junior/${brand.id}/storyboard-${target}-${Date.now()}-${i}.png`;
+          const up = await admin.storage.from(ASSET_BUCKET).upload(path, bytes, { contentType: "image/png", upsert: true });
+          x.beat.image = (!up.error && (await signedAssetUrl(admin, path))) || url;
+          made++;
+        } catch (e) { failures.push(errorMessage(e).slice(0, 120)); }
+      }));
+      await admin.from("junior_brands").update(target === "hero" ? { hero: doc } : { scripts: doc }).eq("id", brand.id);
+      return { target, frames: made, failed: failures.length, errors: failures.slice(0, 3), est_usd: +(made * 0.15).toFixed(2), with_refs: refs.length };
     }
     case "list_swipe": {
       const { data, error } = await admin.from("junior_swipe").select("*").order("created_at", { ascending: false });

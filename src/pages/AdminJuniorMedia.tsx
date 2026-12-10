@@ -34,7 +34,7 @@ function printHero(brand: Brand) {
   if (!w || !h) return;
   const beats = (h.beats ?? []).map((b: any) => `
     <tr><td class="t">${esc(b.t_start)}–${esc(b.t_end)}s</td>
-      <td><div class="frame">${esc(b.on_screen_text ? b.on_screen_text.toUpperCase() : "")}<span>${esc(b.frame)}</span></div></td>
+      <td>${b.image ? `<img src="${esc(b.image)}" style="width:110px;aspect-ratio:9/16;object-fit:cover;border-radius:6px;display:block">` : `<div class="frame">${esc(b.on_screen_text ? b.on_screen_text.toUpperCase() : "")}<span>${esc(b.frame)}</span></div>`}</td>
       <td><b>Action</b> ${esc(b.action)}<br><b>Camera</b> ${esc(b.camera)}${b.vo ? `<br><b>VO</b> “${esc(b.vo)}”` : ""}${b.sound ? `<br><b>Sound</b> ${esc(b.sound)}` : ""}${b.transition ? `<br><b>Cut</b> ${esc(b.transition)}` : ""}</td></tr>`).join("");
   const list = (t: string, xs?: string[]) => (xs?.length ? `<h3>${t}</h3><ul>${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
   w.document.write(`<!DOCTYPE html><html><head><title>${esc(brand.name)} — ${esc(h.title)}</title><style>
@@ -106,10 +106,10 @@ export default function AdminJuniorMedia() {
     } catch (e) { setErr(String(e)); } finally { setBusy(null); }
   }
 
-  async function run(action: string) {
+  async function run(action: string, extra: Record<string, unknown> = {}) {
     if (!selected) return;
-    setBusy(action); setErr(null);
-    try { await call(action, { id: selected.id }); await openBrand(selected.id); await loadList(); }
+    setBusy(action + (extra.target ? `:${extra.target}` : "")); setErr(null);
+    try { await call(action, { id: selected.id, ...extra }); await openBrand(selected.id); await loadList(); }
     catch (e) { setErr(String(e)); } finally { setBusy(null); }
   }
 
@@ -243,6 +243,8 @@ export default function AdminJuniorMedia() {
                     <Button size="sm" disabled={!!busy || !selected.website} onClick={() => void run("audit")}>{busy === "audit" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gauge className="mr-2 h-4 w-4" />}Audit site</Button>
                     <Button size="sm" disabled={!!busy} onClick={() => void run("build_site")}>{busy === "build_site" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}Build site</Button>
                     <Button size="sm" disabled={!!busy} onClick={() => void run("hero")}>{busy === "hero" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Clapperboard className="mr-2 h-4 w-4" />}Hero script</Button>
+                    {selected.hero && <Button size="sm" variant="outline" disabled={!!busy} title="Nano Banana Pro, about $0.15 per frame. Only missing frames are made." onClick={() => { const n = (selected.hero?.beats ?? []).filter((b: any) => !b.image).length; if (n && confirm(`Generate ${n} hero frames with Nano Banana Pro (about $${(n * 0.15).toFixed(2)})?`)) void run("storyboard", { target: "hero" }); }}>{busy === "storyboard:hero" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Hero frames</Button>}
+                    {selected.scripts && <Button size="sm" variant="outline" disabled={!!busy} title="Nano Banana Pro, about $0.15 per frame. Only missing frames are made." onClick={() => { const n = (selected.scripts?.videos ?? []).flatMap((v: any) => v.shots ?? []).filter((x: any) => !x.image).length; if (n && confirm(`Generate ${n} script frames with Nano Banana Pro (about $${(n * 0.15).toFixed(2)})?`)) void run("storyboard", { target: "scripts" }); }}>{busy === "storyboard:scripts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Script frames</Button>}
                   </CardContent>
                 </Card>
 
@@ -332,10 +334,10 @@ export default function AdminJuniorMedia() {
                       <div className="flex gap-2 overflow-x-auto pb-2">
                         {(selected.hero.beats ?? []).map((b: any, i: number) => (
                           <div key={i} className="w-36 shrink-0 space-y-1 text-xs">
-                            <div className="flex aspect-[9/16] flex-col justify-between rounded-md bg-gradient-to-b from-zinc-800 to-zinc-950 p-2 text-white">
-                              <span className="text-[10px] text-zinc-400">{b.t_start}–{b.t_end}s</span>
-                              <span className="text-[11px] font-bold uppercase">{b.on_screen_text}</span>
-                              <span className="text-[10px] text-zinc-300">{b.frame}</span>
+                            <div className="relative flex aspect-[9/16] flex-col justify-between overflow-hidden rounded-md bg-gradient-to-b from-zinc-800 to-zinc-950 bg-cover bg-center p-2 text-white" style={b.image ? { backgroundImage: `url(${b.image})` } : undefined} title={b.frame}>
+                              <span className="self-start rounded bg-black/50 px-1 text-[10px]">{b.t_start}–{b.t_end}s</span>
+                              {b.on_screen_text && <span className="text-center text-[11px] font-bold uppercase drop-shadow">{b.on_screen_text}</span>}
+                              {!b.image ? <span className="text-[10px] text-zinc-300">{b.frame}</span> : <span />}
                             </div>
                             <div><b>Action</b> {b.action}</div>
                             <div><b>Camera</b> {b.camera}</div>
@@ -385,10 +387,10 @@ export default function AdminJuniorMedia() {
                             <div className="mt-3 flex gap-3 overflow-x-auto pb-2">
                               {v.shots.map((s: any, j: number) => (
                                 <div key={j} className="w-36 flex-none">
-                                  <div className="relative flex aspect-[9/16] flex-col justify-between overflow-hidden rounded-md border bg-gradient-to-b from-zinc-800 to-black p-2 text-white">
+                                  <div className="relative flex aspect-[9/16] flex-col justify-between overflow-hidden rounded-md border bg-gradient-to-b from-zinc-800 to-black bg-cover bg-center p-2 text-white" style={s.image ? { backgroundImage: `url(${s.image})` } : undefined} title={s.frame}>
                                     <span className="self-start rounded bg-black/50 px-1 text-[10px]">{s.time}</span>
                                     {s.on_screen_text && <span className="text-center text-sm font-extrabold uppercase leading-tight drop-shadow">{s.on_screen_text}</span>}
-                                    <span className="text-[10px] leading-tight text-zinc-300">{s.frame}</span>
+                                    {!s.image ? <span className="text-[10px] leading-tight text-zinc-300">{s.frame}</span> : <span />}
                                   </div>
                                   <div className="mt-1 text-[11px] leading-snug text-muted-foreground"><b>{s.shot}</b>{s.audio ? ` · ${s.audio}` : ""}</div>
                                 </div>
