@@ -19,7 +19,7 @@ type Brand = BrandRow & {
   handle: string | null; package: string | null; hook: string | null; deal: string | null;
   filmable: string | null; assets: { name?: string; url?: string }[];
   research: any; scripts: any; audit: any; site_html: string | null;
-  content: any; asset_analysis: any; hero: any;
+  content: any; asset_analysis: any; hero: any; stale?: { scripts: string[] | null; hero: string[] | null };
 };
 
 const NICHES = ["Taco truck / pop-up","Restaurant","Mexican grocery","Tire shop","Welding","Electrician","Plumber","Flooring","Roofing","Cemetery","Other"];
@@ -359,6 +359,16 @@ export default function AdminJuniorMedia() {
                         <div className="flex items-center gap-1 text-xs text-muted-foreground">
                           {(selected.asset_analysis.palette ?? []).map((c: string) => <span key={c} className="h-4 w-4 rounded-sm border" style={{ background: c }} title={c} />)}
                           <span className="ml-1">{selected.asset_analysis.vibe}</span>
+                          {(selected.asset_analysis.photo_menu?.length > 0 || selected.asset_analysis.photo_notices?.length > 0) && (
+                            <div className="mt-2 w-full rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs text-foreground">
+                              <div className="mb-1 flex items-center justify-between font-medium">
+                                <span>Read off their photos {selected.asset_analysis.photo_confirmed ? "(confirmed)" : "(not confirmed: prices and dates stay out of everything until you confirm)"}</span>
+                                <Button size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={!!busy} onClick={() => void run("confirm_photo_facts", { confirmed: !selected.asset_analysis.photo_confirmed })}>{selected.asset_analysis.photo_confirmed ? "Unconfirm" : "Confirm these"}</Button>
+                              </div>
+                              {selected.asset_analysis.photo_menu?.length > 0 && <div><b>Menu:</b> {selected.asset_analysis.photo_menu.map((m: any) => `${m.name}${m.price ? ` ${m.price}` : ""}`).join(" · ")}</div>}
+                              {selected.asset_analysis.photo_notices?.length > 0 && <div className="mt-1"><b>Posted notices:</b> {selected.asset_analysis.photo_notices.map((n: any) => n.text).join(" · ")}</div>}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -373,6 +383,7 @@ export default function AdminJuniorMedia() {
                     </CardTitle>
                   </CardHeader>
                     <CardContent className="space-y-3 text-sm">
+                      {selected.stale?.hero && <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs"><b>Needs update:</b> {selected.stale.hero.join("; ")}. Built {new Date(selected.hero.generated_at).toLocaleString()} from {(selected.hero.references_used ?? []).length} references.</div>}
                       <p className="font-medium">{selected.hero.logline}</p>
                       <p className="text-muted-foreground">{selected.hero.concept}</p>
                       <div className="flex gap-2 overflow-x-auto pb-2">
@@ -391,6 +402,11 @@ export default function AdminJuniorMedia() {
                         ))}
                       </div>
                       {selected.hero.director_notes && <p><b>Director notes:</b> {selected.hero.director_notes}</p>}
+                      {selected.hero.production && <div className="rounded-md border p-2"><b>Effort: {selected.hero.production.effort}</b> · shoot {selected.hero.production.shoot_time} · edit {selected.hero.production.edit_time}
+                        {selected.hero.production.needs?.length > 0 && <div><b>Needs arranging:</b> {selected.hero.production.needs.join("; ")}</div>}
+                        {selected.hero.production.risks?.length > 0 && <div className="text-muted-foreground"><b>Risks:</b> {selected.hero.production.risks.join("; ")}</div>}</div>}
+                      {selected.hero.simple_version && <div className="rounded-md border p-2"><b>Simple version (one visit, under 30 min):</b> {selected.hero.simple_version.summary}<ol className="list-decimal pl-5">{(selected.hero.simple_version.shots ?? []).map((s: string, i: number) => <li key={i}>{s}</li>)}</ol></div>}
+                      {selected.hero.b_roll?.length > 0 && <div><b>B-roll to grab:</b><ul className="list-disc pl-5">{selected.hero.b_roll.map((s: string, i: number) => <li key={i}>{s}</li>)}</ul></div>}
                       {selected.hero.caption && <p><b>Caption:</b> {selected.hero.caption}</p>}
                     </CardContent>
                   </Card>
@@ -441,6 +457,7 @@ export default function AdminJuniorMedia() {
                 {selected.scripts?.videos?.length > 0 && (
                   <Card><CardHeader className="pb-2"><CardTitle className="text-base">Scripts &amp; storyboard ({selected.scripts.videos.length} videos)</CardTitle></CardHeader>
                     <CardContent className="space-y-4">
+                      {selected.stale?.scripts && <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs"><b>Needs update:</b> {selected.stale.scripts.join("; ")}. Built {new Date(selected.scripts.generated_at).toLocaleString()}.</div>}
                       {Array.isArray(selected.scripts.references_used) && selected.scripts.references_used.length > 0 && (
                         <div className="rounded-md border bg-muted/40 p-2">
                           <div className="mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground"><Bookmark className="h-3 w-3" />References it drew from</div>
@@ -456,6 +473,7 @@ export default function AdminJuniorMedia() {
                       {selected.scripts.videos.map((v: any, i: number) => (
                         <div key={i} className="rounded-md border p-3">
                           <div className="mb-1 flex items-center gap-2"><Badge>{v.type}</Badge><span className="font-semibold">{v.title}</span></div>
+                          {v.hook && <div className="mb-1 rounded bg-primary/10 p-2 text-sm"><b>Hook (first 2s):</b> {v.hook}</div>}
                           <p className="whitespace-pre-wrap text-sm">{v.general}</p>
                           {v.client && <div className="mt-2 rounded bg-muted p-2 text-sm"><b>Owner reads:</b> {v.client}</div>}
                           {Array.isArray(v.shots) && v.shots.length > 0 && (
@@ -472,6 +490,7 @@ export default function AdminJuniorMedia() {
                               ))}
                             </div>
                           )}
+                          {v.b_roll?.length > 0 && <div className="mt-2 text-sm"><b>B-roll to grab (iPhone):</b><ul className="list-disc pl-5">{v.b_roll.map((s: string, k: number) => <li key={k}>{s}</li>)}</ul></div>}
                           {v.caption && <p className="mt-2 text-xs text-muted-foreground">{v.caption}</p>}
                         </div>
                       ))}
