@@ -1026,7 +1026,7 @@ function brandFacts(brand: any): string {
 async function handle(action: string, payload: any, admin: ReturnType<typeof createAdminClient>) {
   switch (action) {
     case "list": {
-      const { data, error } = await admin.from("junior_brands").select("id,name,niche,location,website,site_slug,site_published,site_locked,created_at").order("created_at", { ascending: false });
+      const { data, error } = await admin.from("junior_brands").select("id,name,niche,location,website,site_slug,site_published,site_locked,created_at,hero_title:hero->>title,scripts_at:scripts->>generated_at,research_at:research->>generated_at").order("created_at", { ascending: false });
       if (error) throw new Error(error.message);
       return { brands: data ?? [] };
     }
