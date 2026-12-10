@@ -68,6 +68,8 @@ async function call(action: string, payload: Record<string, unknown> = {}) {
 export default function AdminJuniorMedia() {
   const [brands, setBrands] = useState<BrandRow[]>([]);
   const [selected, setSelected] = useState<Brand | null>(null);
+  const [pick, setPick] = useState<number | null>(null);
+  useEffect(() => setPick(null), [selected?.id]);
   const [form, setForm] = useState({ ...EMPTY });
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -103,6 +105,21 @@ export default function AdminJuniorMedia() {
       const assets = form.assets.split("\n").map((l) => l.trim()).filter(Boolean).map((url) => ({ url, name: url.split("/").pop() }));
       const d = await call("save_brand", { ...form, assets });
       setForm({ ...EMPTY }); await loadList(); setSelected(d.brand);
+    } catch (e) { setErr(String(e)); } finally { setBusy(null); }
+  }
+
+  // Approve a concept: hero script from it, then storyboard frames (~$0.15 each, confirmed first).
+  async function approveConcept() {
+    if (!selected || pick === null) return;
+    const c = selected.research?.concepts?.[pick];
+    if (!c || !confirm(`Build "${c.title}"?\n\nWrites the hero script, then makes ~12-15 storyboard frames with Nano Banana Pro (about $2).`)) return;
+    setErr(null);
+    try {
+      setBusy("approve:script");
+      await call("hero", { id: selected.id, concept: pick });
+      setBusy("approve:frames");
+      await call("storyboard", { id: selected.id, target: "hero", redo: true });
+      await openBrand(selected.id); await loadList();
     } catch (e) { setErr(String(e)); } finally { setBusy(null); }
   }
 
@@ -238,7 +255,7 @@ export default function AdminJuniorMedia() {
                   </CardHeader>
                   <CardContent className="flex flex-wrap gap-2">
                     <Button size="sm" disabled={!!busy} onClick={() => void run("scrape")}>{busy === "scrape" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ScanSearch className="mr-2 h-4 w-4" />}Scrape</Button>
-                    <Button size="sm" disabled={!!busy} onClick={() => void run("research")}>{busy === "research" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}Research niche</Button>
+                    <Button size="sm" disabled={!!busy} onClick={() => void run("research").then(() => run("concepts"))}>{busy === "research" || busy === "concepts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}Research niche</Button>
                     <Button size="sm" disabled={!!busy} onClick={() => void run("scripts")}>{busy === "scripts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}Make scripts</Button>
                     <Button size="sm" disabled={!!busy || !selected.website} onClick={() => void run("audit")}>{busy === "audit" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gauge className="mr-2 h-4 w-4" />}Audit site</Button>
                     <Button size="sm" disabled={!!busy} onClick={() => void run("build_site")}>{busy === "build_site" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}Build site</Button>
@@ -352,6 +369,37 @@ export default function AdminJuniorMedia() {
                   </Card>
                 )}
 
+                {selected.research && (
+                  <Card>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                      <CardTitle className="text-base">Pick a hero concept</CardTitle>
+                      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void run("concepts")}>{busy === "concepts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}{selected.research.concepts?.length ? "New options" : "Get concepts"}</Button>
+                    </CardHeader>
+                    <CardContent className="space-y-2 text-sm">
+                      {!selected.research.concepts?.length && <p className="text-muted-foreground">Research is done. Get 5 concept options, pick one, and the full hero script + storyboard is built from it.</p>}
+                      {(selected.research.concepts ?? []).map((c: any, i: number) => {
+                        const chosen = selected.hero?.approved_concept?.title === c.title;
+                        return (
+                          <label key={i} className={`flex cursor-pointer gap-3 rounded-md border p-3 ${pick === i ? "border-primary bg-primary/5" : ""}`}>
+                            <input type="radio" name="concept" className="mt-1" checked={pick === i} onChange={() => setPick(i)} />
+                            <div className="space-y-1">
+                              <div className="font-medium">{String.fromCharCode(65 + i)}. {c.title} <span className="text-xs font-normal text-muted-foreground">· {c.format}</span>{chosen && <span className="ml-2 rounded bg-green-600/15 px-1.5 text-xs text-green-600">approved</span>}</div>
+                              <div><b>Hook:</b> {c.hook}</div>
+                              <div className="text-muted-foreground">{c.logline}</div>
+                              <div className="text-xs text-muted-foreground"><b>Why:</b> {c.why_it_works} · <b>Film:</b> {c.needs_to_film}</div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                      {(selected.research.concepts ?? []).length > 0 && (
+                        <Button size="sm" disabled={!!busy || pick === null} onClick={() => void approveConcept()}>
+                          {busy?.startsWith("approve") ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Clapperboard className="mr-2 h-4 w-4" />}
+                          {busy === "approve:frames" ? "Making storyboard frames…" : busy === "approve:script" ? "Writing hero script…" : "Approve & build storyboard"}
+                        </Button>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
                 {selected.research && (
                   <Card><CardHeader className="pb-2"><CardTitle className="text-base">Niche research</CardTitle></CardHeader>
                     <CardContent className="space-y-2 text-sm">

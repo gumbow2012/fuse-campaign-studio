@@ -383,6 +383,29 @@ ${swipeBlock(swipes)}
 Return a research report: the hooks, offers, formats, and emotional angles that convert for this niche, and 3-5 concrete video concepts tailored to it.`;
 }
 
+const CONCEPTS_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    concepts: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          format: { type: Type.STRING },
+          hook: { type: Type.STRING },
+          logline: { type: Type.STRING },
+          why_it_works: { type: Type.STRING },
+          inspired_by: { type: Type.STRING },
+          needs_to_film: { type: Type.STRING },
+        },
+        required: ["title", "format", "hook", "logline", "why_it_works", "inspired_by", "needs_to_film"],
+      },
+    },
+  },
+  required: ["concepts"],
+};
+
 const RESEARCH_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -1056,10 +1079,37 @@ Also return the brand palette (3-5 hex colors seen across the logo/photos) and a
       await admin.from("junior_brands").update({ asset_analysis }).eq("id", brand.id);
       return { asset_analysis };
     }
+    case "concepts": {
+      // Multiple-choice hero concepts after research; Kade picks one, then hero + storyboard run on it.
+      const { data: brand, error } = await admin.from("junior_brands").select("*").eq("id", payload.id).single();
+      if (error) throw new Error(error.message);
+      if (!brand.research) throw new Error("Run Research first.");
+      const prompt = `${HOUSE_RULES}
+Pitch 5 DIFFERENT hero video concepts for this business so the owner can pick one. Each must be genuinely distinct (different format: POV, owner story, process/ASMR, skit, street interview, before/after, day-in-the-life...). Each must be filmable by one person with a phone at this business, 15-22 seconds.
+For each: title, format, hook (first 2 seconds: what we see and the on-screen line), logline (one or two plain sentences), why_it_works (tie to the research or a reference ad), inspired_by (which reference/research point), needs_to_film (shot list in a few words).
+BUSINESS:
+name: ${brand.name}
+niche: ${brand.niche ?? "?"}
+location: ${brand.location ?? "?"}
+known for / hook: ${brand.hook ?? "?"}
+offer to push: ${brand.deal ?? "?"}
+what we can film: ${brand.filmable ?? "whatever is on site"}
+${brandFacts(brand)}
+
+NICHE RESEARCH: ${JSON.stringify({ ...brand.research, foreplay_ads: undefined, concepts: undefined })}
+${foreplayBlock(brand.research?.foreplay_ads ?? [])}
+${payload.direction ? `DIRECTION FROM KADE: ${payload.direction}` : ""}`;
+      const out = await askGeminiJson({ prompt, schema: CONCEPTS_SCHEMA, maxOutputTokens: 8000, temperature: 0.9 });
+      const research = { ...brand.research, concepts: (out.concepts ?? []).slice(0, 6), concepts_at: new Date().toISOString() };
+      await admin.from("junior_brands").update({ research }).eq("id", brand.id);
+      return { concepts: research.concepts };
+    }
     case "hero": {
       const { data: brand, error } = await admin.from("junior_brands").select("*").eq("id", payload.id).single();
       if (error) throw new Error(error.message);
       const swipes = await getSwipes(admin, brand.niche ?? null);
+      const picked = Number.isInteger(payload.concept) ? brand.research?.concepts?.[payload.concept] : null;
+      if (Number.isInteger(payload.concept) && !picked) throw new Error("That concept no longer exists; regenerate concepts.");
       const prompt = `${HOUSE_RULES}
 Write the HERO video for this business: the single flagship piece, fully thought out, shot-ready. This is a director's shooting script.
 ${swipeBlock(swipes)}
@@ -1075,6 +1125,7 @@ ${brandFacts(brand)}
 NICHE RESEARCH: ${JSON.stringify({ ...(brand.research ?? {}), foreplay_ads: undefined })}
 ${foreplayBlock(brand.research?.foreplay_ads ?? [])}
 ${payload.direction ? `DIRECTION FROM KADE: ${payload.direction}` : ""}
+${picked ? `APPROVED CONCEPT (build exactly this, keep its hook): ${JSON.stringify(picked)}` : ""}
 
 Break it down SECOND BY SECOND: beats of 1-2 seconds each (t_start/t_end in seconds, contiguous from 0 to duration_seconds, 15-22s total). For every beat give:
 - frame: exactly what the viewer sees (subject, framing, lighting, colour) — vivid enough to storyboard
@@ -1085,6 +1136,7 @@ Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), a
       const hero = await askGeminiJson({ prompt, schema: HERO_SCHEMA, maxOutputTokens: 16384, temperature: 0.8 });
       const saved = {
         ...hero,
+        approved_concept: picked ?? null,
         references_used: swipes.map((s) => ({ url: s.url, platform: s.platform, title: s.title, note: s.note })),
         generated_at: new Date().toISOString(),
       };
