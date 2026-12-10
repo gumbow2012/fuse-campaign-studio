@@ -356,6 +356,7 @@ Rules:
 - Hook in the first 2 seconds. Works on mute (text carries it). One idea, one CTA per video.
 - Never mention "AI" or name any tool. Speak in videos, shots, scenes.
 - Vertical 9:16, 15-22 seconds each.
+PRODUCTION REALITY: Junior films alone on an iPhone. No crew, no gimbal, no lights, no drone. Every shot must be something one person can film with a phone during normal open hours, with only the people the business facts say exist (the owner, staff that are clearly there, real customers who agree). Game UI, titles and effects are added in the edit. Anything beyond that must be listed as a need, never assumed.
 VOICE — this is what separates us from AI slop:
 - Write like a person from that neighborhood talks: short, plain, specific. Owner lines sound like the owner (Spanish or Spanglish is fine when it fits). Read every line out loud; if nobody would say it, cut it.
 - Specific beats generic: a real dish, a real price, a real hour, a real detail ("we press the tortillas by hand", "open till 9"). Never generic praise.
@@ -439,12 +440,15 @@ NICHE RESEARCH:
 ${JSON.stringify({ ...(research ?? {}), foreplay_ads: undefined }, null, 1)}
 ${foreplayBlock(research?.foreplay_ads ?? [])}
 
-Produce exactly 3 videos, one of each type: "showcase" (reach), "story" (loyalty), "offer" (sales).
+Produce exactly 3 videos, one of each type: "showcase" (reach), "founder" (trust), "offer" (sales).
+The "founder" video is the owner talking straight to the iPhone camera, store-owner style: it MUST open with a hook that disrupts the scroll in the first 1-2 seconds (a pattern interrupt: an odd action, a blunt line, an unexpected sound or prop, a mid-sentence start), then the owner's real story or point in their own words, then one plain CTA. Its "client" lines are required.
 For EACH video give:
+- hook: exactly what happens and is said/shown in the first 2 seconds, and why it stops the scroll.
 - general: the concept + full narration/voiceover script (what the video says/shows).
 - client: lines for the OWNER to say on camera, ONLY if a talking-owner shot fits that video; otherwise null.
 - shots: an ordered shot list — each { time, shot, frame, on_screen_text, audio, notes }.
     "frame" = one vivid sentence describing exactly what the viewer SEES in that frame (subject, angle, lighting, motion) so it can be storyboarded.
+- b_roll: 6-10 extra iPhone clips Junior should grab on the day for this video (each: what to film + how, e.g. "tortilla hitting the comal, macro, phone flat on the counter, 3s"). Only things that exist at the business.
 - caption: the post caption with 2-4 hashtags.`;
 }
 
@@ -475,9 +479,11 @@ const SCRIPTS_SCHEMA = {
               required: ["time", "shot", "frame", "on_screen_text"],
             },
           },
+          hook: { type: Type.STRING },
+          b_roll: { type: Type.ARRAY, items: { type: Type.STRING } },
           caption: { type: Type.STRING },
         },
-        required: ["title", "type", "general", "shots", "caption"],
+        required: ["title", "type", "hook", "general", "shots", "b_roll", "caption"],
       },
     },
   },
@@ -873,8 +879,24 @@ const ASSET_SCHEMA = {
         required: ["index", "kind", "description", "use_for"],
       },
     },
+    menu: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: { name: { type: Type.STRING }, price: { type: Type.STRING }, image_index: { type: Type.NUMBER } },
+        required: ["name", "price", "image_index"],
+      },
+    },
+    notices: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: { text: { type: Type.STRING }, image_index: { type: Type.NUMBER } },
+        required: ["text", "image_index"],
+      },
+    },
   },
-  required: ["palette", "vibe", "items"],
+  required: ["palette", "vibe", "items", "menu", "notices"],
 };
 
 // ---------- hero script (second-by-second, storyboardable) ----------
@@ -907,12 +929,53 @@ const HERO_SCHEMA = {
     props: { type: Type.ARRAY, items: { type: Type.STRING } },
     locations: { type: Type.ARRAY, items: { type: Type.STRING } },
     director_notes: { type: Type.STRING },
+    production: {
+      type: Type.OBJECT,
+      properties: {
+        effort: { type: Type.STRING, enum: ["low", "medium", "high"] },
+        shoot_time: { type: Type.STRING },
+        edit_time: { type: Type.STRING },
+        needs: { type: Type.ARRAY, items: { type: Type.STRING } },
+        risks: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: ["effort", "shoot_time", "edit_time", "needs", "risks"],
+    },
+    simple_version: {
+      type: Type.OBJECT,
+      properties: { summary: { type: Type.STRING }, shots: { type: Type.ARRAY, items: { type: Type.STRING } } },
+      required: ["summary", "shots"],
+    },
+    b_roll: { type: Type.ARRAY, items: { type: Type.STRING } },
     caption: { type: Type.STRING },
   },
-  required: ["title", "logline", "concept", "duration_seconds", "beats", "caption"],
+  required: ["title", "logline", "concept", "duration_seconds", "beats", "production", "simple_version", "b_roll", "caption"],
 };
 
 // Compact brand facts every writer prompt gets: real items + visual identity.
+// What an output was built from. If any part changes later, the output is flagged as needing an update.
+function inputsSnapshot(brand: any, swipes: any[]) {
+  const h = (v: unknown) => { let x = 5381; for (const ch of JSON.stringify(v ?? null)) x = ((x << 5) + x + ch.charCodeAt(0)) | 0; return (x >>> 0).toString(36); };
+  return {
+    brief: h([brand.name, brand.niche, brand.location, brand.hook, brand.deal, brand.filmable, brand.package]),
+    facts: h([brand.content?.address, brand.content?.phone, brand.content?.hours, brand.content?.menu_items, brand.content?.offers, brand.asset_analysis?.photo_menu, brand.asset_analysis?.photo_notices, brand.asset_analysis?.photo_confirmed]),
+    research_at: brand.research?.generated_at ?? null,
+    refs: swipes.map((s) => s.url).sort(),
+  };
+}
+
+function staleReasons(saved: any, now: ReturnType<typeof inputsSnapshot>): string[] | null {
+  if (!saved) return null;
+  const was = saved.inputs;
+  if (!was) return ["made before version tracking; regenerate to be safe"];
+  const r: string[] = [];
+  if (was.brief !== now.brief) r.push("the brief changed");
+  if (was.facts !== now.facts) r.push("business facts changed");
+  if (was.research_at !== now.research_at) r.push("niche research was re-run");
+  const added = now.refs.filter((u: string) => !was.refs.includes(u)).length, removed = was.refs.filter((u: string) => !now.refs.includes(u)).length;
+  if (added || removed) r.push(`references changed (${added} added, ${removed} removed)`);
+  return r.length ? r : null;
+}
+
 function brandFacts(brand: any): string {
   const c = brand.content ?? {};
   const a = brand.asset_analysis ?? {};
@@ -927,6 +990,14 @@ function brandFacts(brand: any): string {
     c.hours ? `HOURS: ${c.hours}${src("hours")}` : "HOURS: unknown, do not state hours",
     items.length ? `MENU / SERVICES (use these exact names, never invent)${src("menu")}: ${items.join("; ")}` : "MENU: unknown, do not name dishes beyond what the business shows on film",
     c.offers?.length ? `CURRENT OFFERS${src("offers")}: ${c.offers.join("; ")}` : "OFFERS: none known, do not invent one",
+    a.photo_menu?.length
+      ? a.photo_confirmed
+        ? `MENU READ OFF THEIR OWN MENU BOARD (confirmed by Kade): ${a.photo_menu.map((m: any) => `${m.name}${m.price ? ` (${m.price})` : ""}`).join("; ")}`
+        : `MENU READ OFF THEIR OWN MENU BOARD (dish names may be used; prices NOT yet confirmed, never state a price from this list): ${a.photo_menu.map((m: any) => m.name).join("; ")}`
+      : "",
+    a.photo_notices?.length
+      ? `POSTED NOTICES SEEN IN THEIR PHOTOS (${a.photo_confirmed ? "confirmed" : "UNCONFIRMED, do not state these dates"}): ${a.photo_notices.map((n: any) => n.text).join("; ")}`
+      : "",
     a.vibe ? `VISUAL VIBE (from their real photos): ${a.vibe}` : "",
     a.palette?.length ? `BRAND PALETTE: ${a.palette.join(", ")}` : "",
   ].filter(Boolean).join("\n");
@@ -943,7 +1014,8 @@ async function handle(action: string, payload: any, admin: ReturnType<typeof cre
     case "get": {
       const { data, error } = await admin.from("junior_brands").select("*").eq("id", payload.id).single();
       if (error) throw new Error(error.message);
-      return { brand: data };
+      const now = inputsSnapshot(data, await getSwipes(admin, data.niche ?? null));
+      return { brand: { ...data, stale: { scripts: staleReasons(data.scripts, now), hero: staleReasons(data.hero, now) } } };
     }
     case "save_brand": {
       const row = {
@@ -985,6 +1057,7 @@ async function handle(action: string, payload: any, admin: ReturnType<typeof cre
       const scripts = {
         videos: out.videos ?? [],
         references_used: swipes.map((s) => ({ url: s.url, platform: s.platform, title: s.title, thumb: s.thumb, note: s.note })),
+        inputs: inputsSnapshot(brand, swipes),
         generated_at: new Date().toISOString(),
       };
       await admin.from("junior_brands").update({ scripts }).eq("id", brand.id);
@@ -1166,7 +1239,9 @@ Below are ${loaded.length} of its real images, numbered 0..${loaded.length - 1} 
 - kind: logo | product | food | storefront | interior | people | menu_board | work_sample | other
 - use_for: "hero" (strong, sharp, appetizing/impressive, works as a full-width banner), "gallery", "menu" (shows a specific item), "logo", or "skip" (blurry, text-heavy flyer, meme, unrelated, low quality)
 - text_in_image: any readable text (prices, item names, slogans), else empty.
-Also return the brand palette (3-5 hex colors seen across the logo/photos) and a one-sentence visual vibe.`,
+Also return the brand palette (3-5 hex colors seen across the logo/photos) and a one-sentence visual vibe.
+menu: read EVERY menu board, price list or sign in the photos and transcribe each item exactly as written: {name, price (exactly as written, "" if none), image_index}. Include meat/filling choices as items if listed.
+notices: any posted notice (closures, holiday dates, hours changes, "cash only", specials) transcribed exactly as written, {text, image_index}. Do not guess a year that isn't shown.`,
         images: loaded.map((l) => l.img),
         schema: ASSET_SCHEMA,
         maxOutputTokens: 8192,
@@ -1179,6 +1254,7 @@ Also return the brand palette (3-5 hex colors seen across the logo/photos) and a
         palette: result.palette ?? [], vibe: result.vibe ?? "",
         logo_url: items.find((i: any) => i.kind === "logo")?.url ?? null,
         items, videos: videos.map((v: any) => ({ url: v.url, name: v.name })),
+        photo_menu: result.menu ?? [], photo_notices: result.notices ?? [], photo_confirmed: false,
         generated_at: new Date().toISOString(),
       };
       await admin.from("junior_brands").update({ asset_analysis }).eq("id", brand.id);
@@ -1232,17 +1308,21 @@ ${foreplayBlock(brand.research?.foreplay_ads ?? [])}
 ${payload.direction ? `DIRECTION FROM KADE: ${payload.direction}` : ""}
 ${picked ? `APPROVED CONCEPT (build exactly this, keep its hook): ${JSON.stringify(picked)}` : ""}
 
-Break it down SECOND BY SECOND: beats of 1-2 seconds each (t_start/t_end in seconds, contiguous from 0 to duration_seconds, 15-22s total). For every beat give:
+Break it down into beats of 2-3 seconds each, 6-9 beats total (t_start/t_end in seconds, contiguous from 0 to duration_seconds, 15-22s total). Fewer, stronger shots beat many rushed ones. For every beat give:
 - frame: exactly what the viewer sees (subject, framing, lighting, colour) — vivid enough to storyboard
 - action: what happens / moves in the beat
 - camera: shot size + movement + lens feel (e.g. "macro, slow push-in, 100mm feel")
 - on_screen_text (works on mute), vo (voiceover or owner line, else empty), sound (music / SFX hits), transition into the next beat
-Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), and the post caption.`;
+Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), and the post caption.
+production: honest effort estimate for Junior alone on an iPhone: effort (low/medium/high), shoot_time, edit_time, needs (every person, time of day, prop or permission that must be arranged, e.g. "a regular customer willing to be on camera", "footage at 9 PM close"), risks.
+simple_version: a fallback cut of the same idea that one person can shoot in under 30 minutes during one normal visit, 4-6 shots.
+b_roll: 6-10 extra iPhone clips to grab on the day (what + how).`;
       const hero = await askGeminiJson({ prompt, schema: HERO_SCHEMA, maxOutputTokens: 16384, temperature: 0.8 });
       const saved = {
         ...hero,
         approved_concept: picked ?? null,
         references_used: swipes.map((s) => ({ url: s.url, platform: s.platform, title: s.title, note: s.note })),
+        inputs: inputsSnapshot(brand, swipes),
         generated_at: new Date().toISOString(),
       };
       await admin.from("junior_brands").update({ hero: saved }).eq("id", brand.id);
@@ -1328,6 +1408,14 @@ Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), a
       const remaining = queue.slice(batch.length);
       await admin.from("junior_brands").update({ research: { ...brand.research, ig_queue: remaining } }).eq("id", brand.id);
       return { watched: watched.filter((w) => w.a).length, skipped: watched.filter((w) => !w.a || Number(w.a.usefulness) < 5).length, saved, remaining: remaining.length };
+    }
+    case "confirm_photo_facts": {
+      const { data: brand, error } = await admin.from("junior_brands").select("asset_analysis").eq("id", payload.id).single();
+      if (error) throw new Error(error.message);
+      if (!brand.asset_analysis) throw new Error("Analyze the photos first.");
+      const asset_analysis = { ...brand.asset_analysis, photo_confirmed: payload.confirmed !== false };
+      await admin.from("junior_brands").update({ asset_analysis }).eq("id", payload.id);
+      return { asset_analysis };
     }
     case "list_swipe": {
       const { data, error } = await admin.from("junior_swipe").select("*").order("created_at", { ascending: false });
