@@ -253,3 +253,27 @@ export function mapShopifyProduct(entry: Record<string, unknown>, base: URL): Br
     url: handle ? absolutize(`/products/${handle}`, base) : null,
   };
 }
+
+/**
+ * <loc> values of a sitemap or sitemap index.
+ *
+ * Non-Shopify platforms (Wix, and others that publish a product sitemap) render
+ * their catalog client-side, so the served HTML carries no products at all --
+ * but they do list every product page here. This is how a catalog is read from
+ * a store whose /products.json does not exist.
+ */
+export function sitemapLocations(xml: string): string[] {
+  return [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)]
+    .map((m) => m[1].trim())
+    .filter(Boolean);
+}
+
+/** A sub-sitemap of a sitemap index that should hold product pages. */
+export function isProductSitemap(url: string): boolean {
+  return /\.xml(\?|$)/i.test(url) && /product/i.test(url);
+}
+
+/** A product page URL, as the common platforms spell it. */
+export function isProductPageUrl(url: string): boolean {
+  return /\/(product-page|products?|shop|item)\//i.test(url) && !/\.xml(\?|$)/i.test(url);
+}

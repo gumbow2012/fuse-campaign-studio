@@ -5,7 +5,14 @@
  * addresses, credentialled URLs, oversized bodies and redirect loops, and that
  * is not a wheel worth reinventing on a public, unauthenticated entry point.
  */
-import { extractFromHtml, extractStorefrontProducts, mapShopifyProduct } from "./brand-import.ts";
+import {
+  extractFromHtml,
+  extractStorefrontProducts,
+  isProductPageUrl,
+  isProductSitemap,
+  mapShopifyProduct,
+  sitemapLocations,
+} from "./brand-import.ts";
 import { brandDropLogoCandidates } from "./brand-drop-storyboard.ts";
 import { brandFact } from "./brand-drop.ts";
 import { readBrandDropPublicUrl } from "./brand-drop-runtime.ts";
@@ -41,12 +48,26 @@ export async function prepareStoreLevel(
   try {
     const feed = await readBrandDropPublicUrl(new URL("/products.json?limit=120", base).toString(), 4 * 1024 * 1024);
     const json = JSON.parse(new TextDecoder().decode(feed.bytes));
-    if (Array.isArray(json.products)) {
+    // An EMPTY products array must not wipe what the page gave us: a locked or
+    // empty Shopify feed used to overwrite a good catalog with nothing.
+    if (Array.isArray(json.products) && json.products.length) {
       catalog = json.products.slice(0, 120).map((p: Record<string, unknown>) => mapShopifyProduct(p, base)).filter(Boolean) as typeof catalog;
     }
   } catch { /* Non-Shopify stores fall back to what the page itself listed. */ }
-  catalog = catalog.filter((p) => p.title && p.imageUrl).slice(0, 24);
-  if (catalog.length < 3) throw new Error("That store did not list enough products with photos to build a level from. No generation was started.");
+  catalog = catalog.filter((p) => p.title && p.imageUrl);
+
+  // extractStorefrontProducts reads ONE page's OpenGraph tags, so off Shopify it
+  // can never return the three products this needs -- every Wix/Squarespace store
+  // failed here and was told its own catalog was too small. Read the product
+  // sitemap those platforms publish instead.
+  if (catalog.length < 3) catalog = await catalogFromSitemap(base, catalog);
+
+  catalog = catalog.slice(0, 24);
+  if (catalog.length < 3) {
+    throw new Error(
+      "We could not read a product catalog from that link. Store Level needs a store that lists its products publicly — paste the main store page, and check the products are visible without logging in. No generation was started.",
+    );
+  }
 
   const logos: Array<{ source: string; bytes: Uint8Array; type: string }> = [];
   for (const url of brandDropLogoCandidates(html, base, extracted.logoCandidates).slice(0, 6)) {
@@ -89,4 +110,45 @@ export async function prepareStoreLevel(
     world,
     importedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Products from the store's own sitemap, for platforms whose catalog is not in
+ * the HTML. Walks the index to the product sitemap, then reads each product
+ * page's OpenGraph tags with the extractor that already handles one page.
+ */
+async function catalogFromSitemap(
+  base: URL,
+  existing: ReturnType<typeof extractStorefrontProducts>,
+): Promise<ReturnType<typeof extractStorefrontProducts>> {
+  const found = [...existing];
+  const seen = new Set(found.map((p) => p.url));
+  try {
+    const index = await readBrandDropPublicUrl(new URL("/sitemap.xml", base).toString(), 2 * 1024 * 1024);
+    const locs = sitemapLocations(new TextDecoder().decode(index.bytes));
+
+    let pages = locs.filter(isProductPageUrl);
+    for (const sub of locs.filter(isProductSitemap).slice(0, 2)) {
+      if (pages.length >= 12) break;
+      try {
+        const leaf = await readBrandDropPublicUrl(sub, 4 * 1024 * 1024);
+        pages = pages.concat(sitemapLocations(new TextDecoder().decode(leaf.bytes)).filter(isProductPageUrl));
+      } catch { /* Try the next sub-sitemap. */ }
+    }
+
+    for (const url of pages.slice(0, 14)) {
+      if (found.length >= 12) break;
+      if (seen.has(url)) continue;
+      try {
+        const page = await readBrandDropPublicUrl(url, 3 * 1024 * 1024);
+        if (!page.type.includes("html")) continue;
+        for (const product of extractStorefrontProducts(new TextDecoder().decode(page.bytes), new URL(page.url))) {
+          if (!product.title || !product.imageUrl || seen.has(product.url)) continue;
+          seen.add(product.url);
+          found.push(product);
+        }
+      } catch { /* Skip a page that will not load. */ }
+    }
+  } catch { /* No sitemap: the caller reports the catalog it has. */ }
+  return found;
 }
