@@ -374,6 +374,8 @@ const App = () => (
               otherwise — the default is still classic, and flipping it is his call, not mine.
             */}
             <Route path="/preview/studio" element={<CustomerRoute><GenerationStudio variant="v2" /></CustomerRoute>} />
+            {/* Escape hatch: the 12/07 default-flip had no way back. */}
+            <Route path="/preview/studio-classic" element={<CustomerRoute><GenerationStudio variant="classic" /></CustomerRoute>} />
             {/*
               Jewelry Studio, Outfit Swap, Campaign Director and Brand Drop were BuilderRoute
               — admins, devs and invited creators only, so a paying customer who found them
