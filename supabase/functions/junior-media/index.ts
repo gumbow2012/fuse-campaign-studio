@@ -339,7 +339,7 @@ function swipeBlock(swipes: any[]): string {
   if (!swipes.length) return "";
   const lines = swipes.map((s, i) => {
     const a = s.analysis ?? {};
-    const ev = { page_text: "page text read", caption_only: "caption only, video NOT inspected", notes_only: "Kade's note only" }[a.evidence as string] ?? "unverified analysis";
+    const ev = { video_inspected: "video watched, note is observed", page_text: "page text read", caption_only: "caption only, video NOT inspected", notes_only: "Kade's note only" }[a.evidence as string] ?? "unverified analysis";
     const bits = [a.hook && `hook: ${a.hook}`, a.format && `format: ${a.format}`, a.why_it_works && `why: ${a.why_it_works}`].filter(Boolean).join("; ");
     return `REF ${i + 1} [${s.platform ?? "?"}] [evidence: ${ev}] ${s.title ?? s.url}${s.note ? `. Kade's note (observed): ${s.note}` : ""}${bits ? ` (analysis: ${bits})` : ""}`;
   });
@@ -1225,7 +1225,8 @@ Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), a
       // We never watch social video here: label what the analysis is actually based on.
       const isVideoPlatform = /instagram|tiktok|youtube|facebook/i.test(platform ?? "");
       const hasText = String(meta.text ?? "").trim().length > 80;
-      const evidence = !hasText ? "notes_only" : isVideoPlatform ? "caption_only" : "page_text";
+      // "video_inspected" only when the caller actually watched it (e.g. frames checked in a browser).
+      const evidence = payload.evidence === "video_inspected" ? "video_inspected" : !hasText ? "notes_only" : isVideoPlatform ? "caption_only" : "page_text";
       // Analyze the reference: scrapeable page text if we got it, else Kade's note.
       let analysis: Record<string, unknown> | null = null;
       try {
@@ -1236,7 +1237,7 @@ URL: ${url} (${platform})
 Kade's note on why he likes it: ${payload.note ?? "(none)"}
 Page title: ${meta.title ?? "?"}
 Scraped text (may be empty for social video, lean on the note then): """${meta.text}"""
-EVIDENCE: ${evidence === "notes_only" ? "only Kade's note is available" : evidence === "caption_only" ? "only the caption/page text; you CANNOT see the video" : "page text"}. Never describe visuals, shots or an opening you cannot see. Prefix any inferred field with "(inferred)".`,
+EVIDENCE: ${evidence === "video_inspected" ? "the video was watched; Kade's note describes what it actually shows, trust it over the caption" : evidence === "notes_only" ? "only Kade's note is available" : evidence === "caption_only" ? "only the caption/page text; you CANNOT see the video" : "page text"}. Never describe visuals, shots or an opening you cannot see. Prefix any inferred field with "(inferred)".`,
           schema: SWIPE_ANALYSIS_SCHEMA,
           temperature: 0.4,
         });
