@@ -26,7 +26,7 @@ import { extractColorCandidates, extractFromHtml, normalizeTargetUrl } from "../
 const GEMINI_MODEL =
   Deno.env.get("GEMINI_SCRIPT_MODEL")?.trim() ||
   Deno.env.get("GEMINI_ANALYSIS_MODEL")?.trim() ||
-  "gemini-2.5-flash";
+  "gemini-3.6-flash"; // matches every other function in this repo (2.5 is deprecated)
 const GRAPH_VERSION = Deno.env.get("GRAPH_VERSION")?.trim() || "v21.0";
 const META_TOKEN =
   Deno.env.get("META_AD_LIBRARY_TOKEN")?.trim() || Deno.env.get("META_CAPI_ACCESS_TOKEN")?.trim() || null;

@@ -8,7 +8,7 @@
     { "source": "/.well-known/openai-apps-challenge", "destination": "https://ykrrwgkxgidoavtzcumk.supabase.co/functions/v1/fuse-mcp/.well-known/openai-apps-challenge" },
     { "source": "/.well-known/oauth-protected-resource", "destination": "https://ykrrwgkxgidoavtzcumk.supabase.co/functions/v1/fuse-mcp/.well-known/oauth-protected-resource" },
     { "source": "/.well-known/oauth-protected-resource/(.*)", "destination": "https://ykrrwgkxgidoavtzcumk.supabase.co/functions/v1/fuse-mcp/.well-known/oauth-protected-resource/$1" },
-    { "source": "/s/(.*)", "destination": "https://ykrrwgkxgidoavtzcumk.supabase.co/functions/v1/junior-site/$1" },
+    { "source": "/s-raw/(.*)", "destination": "https://ykrrwgkxgidoavtzcumk.supabase.co/functions/v1/junior-site/$1" },
     { "source": "/privacy", "destination": "/privacy/index.html" },
     { "source": "/privacy/", "destination": "/privacy/index.html" },
     { "source": "/terms", "destination": "/terms/index.html" },
