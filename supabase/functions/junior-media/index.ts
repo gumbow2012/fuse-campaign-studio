@@ -1101,6 +1101,19 @@ Score it 0-100. List what's bad, what's missing, the CRO issues, quick wins, and
       await admin.from("junior_brands").update({ audit }).eq("id", brand.id);
       return { audit };
     }
+    case "patch_site": {
+      // Small exact edits to a draft without regenerating it. Each find must match exactly once.
+      const { data: brand, error } = await admin.from("junior_brands").select("site_html").eq("id", payload.id).single();
+      if (error) throw new Error(error.message);
+      let html: string = brand.site_html ?? "";
+      for (const e of (Array.isArray(payload.edits) ? payload.edits : [])) {
+        const n = html.split(String(e.find)).length - 1;
+        if (n !== 1) throw new Error(`Edit not applied: text found ${n} times: ${String(e.find).slice(0, 60)}`);
+        html = html.replace(String(e.find), () => String(e.replace));
+      }
+      await admin.from("junior_brands").update({ site_html: html }).eq("id", payload.id);
+      return { length: html.length, banned_hits: bannedHits(html) };
+    }
     case "build_site": {
       const { data: brand, error } = await admin.from("junior_brands").select("*").eq("id", payload.id).single();
       if (error) throw new Error(error.message);
@@ -1123,6 +1136,7 @@ COPY: plain and specific, in the voice of the business. Banned words/phrases: ${
 CONVERSION RULES (mobile first, the visitor is deciding whether to come now):
 - If POSTED NOTICES are marked confirmed (closures, holiday dates), show them as a full-width banner at the very top of the page, exactly as posted.
 - Hero: real padding (at least 20px each side), text sits on a dark scrim over the photo so it is always readable. Headline + ONE short line with the days/hours. For restaurants, food trucks and anything people visit, the primary button is "Get directions" (Google Maps link with the address); calling is the secondary button. Do not stack more than one call button in the first screen besides the sticky call bar.
+- Closures are one-off: the banner and the open-now script must use full dates WITH a year (if the notice shows no year, use the next upcoming occurrence from today, ${new Date().toISOString().slice(0, 10)}), so they expire on their own and never repeat next year. Hide the banner after the end date.
 - Directly under the hero buttons, an "open now" line computed by a tiny inline <script> from the real hours ("Open now, until 9 PM" / "Closed today, open Tuesday at noon"). Skip it if hours are unknown.
 - Menu/services: list EVERY confirmed item with its price as given, grouped sensibly. This is the most important section after the hero. If there is a menu photo, show it beside the list.
 - Keep it short: hero, menu/services, photos, location + hours (with directions), review button, footer. No stat blocks that repeat the hours or address.
