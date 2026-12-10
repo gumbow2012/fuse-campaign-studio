@@ -8,12 +8,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { uploadRunInputFile } from "@/services/runInputUpload";
 import {
-  Loader2, Search, FileText, Gauge, Globe, Plus, Trash2, ExternalLink, Lock, LockOpen, RefreshCw, Bookmark, Download, Sparkles, Upload, Clapperboard, ScanSearch,
+  Loader2, Search, FileText, Gauge, Globe, Plus, Trash2, ExternalLink, Lock, LockOpen, RefreshCw, Bookmark, Download, Sparkles, Upload, Clapperboard, ScanSearch, Check,
 } from "lucide-react";
 
 type BrandRow = {
   id: string; name: string; niche: string | null; location: string | null; website: string | null;
   site_slug: string | null; site_published: boolean; site_locked: boolean; created_at: string;
+  hero_title?: string | null; scripts_at?: string | null; research_at?: string | null;
 };
 type Brand = BrandRow & {
   handle: string | null; package: string | null; hook: string | null; deal: string | null;
@@ -116,6 +117,7 @@ export default function AdminJuniorMedia() {
   const [err, setErr] = useState<string | null>(null);
   const [swipes, setSwipes] = useState<any[]>([]);
   const [swipeForm, setSwipeForm] = useState({ url: "", note: "", niche: "" });
+  const [view, setView] = useState<"brands" | "swipe">("brands");
 
   const siteUrl = useMemo(() => (selected?.site_slug ? `${window.location.origin}/s/${selected.site_slug}` : null), [selected?.site_slug]);
 
@@ -141,6 +143,8 @@ export default function AdminJuniorMedia() {
   useEffect(() => { void loadList(); void loadSwipes(); }, []);
 
   async function saveBrand() {
+    const dupes = brands.filter((b) => b.name.trim().toLowerCase() === form.name.trim().toLowerCase());
+    if (dupes.length && !confirm(`You already have ${dupes.length} brand(s) named "${form.name}". Add another anyway?`)) return;
     setBusy("save"); setErr(null);
     try {
       const assets = form.assets.split("\n").map((l) => l.trim()).filter(Boolean).map((url) => ({ url, name: url.split("/").pop() }));
@@ -168,7 +172,8 @@ export default function AdminJuniorMedia() {
   async function approveConcept() {
     if (!selected || pick === null) return;
     const c = selected.research?.concepts?.[pick];
-    if (!c || !confirm(`Build "${c.title}"?\n\nWrites the hero script, then makes ~12-15 storyboard frames with Nano Banana Pro (about $2).`)) return;
+    if (!c || !confirm(`Build "${c.title}"?\n\nWrites the hero script, then makes ~6-9 storyboard frames with Nano Banana Pro (about $1-1.40).`)) return;
+    if (!confirmOverwrite("hero")) return;
     setErr(null);
     try {
       setBusy("approve:script");
@@ -177,6 +182,18 @@ export default function AdminJuniorMedia() {
       await call("storyboard", { id: selected.id, target: "hero", redo: true });
       await openBrand(selected.id); await loadList();
     } catch (e) { setErr(String(e)); } finally { setBusy(null); }
+  }
+
+  // Frames already paid for that a rewrite would throw away.
+  function paidFrames(doc: "hero" | "scripts"): number {
+    if (!selected) return 0;
+    const items = doc === "hero" ? (selected.hero?.beats ?? []) : (selected.scripts?.videos ?? []).flatMap((v: any) => v.shots ?? []);
+    return items.filter((x: any) => x.image).length;
+  }
+  function confirmOverwrite(doc: "hero" | "scripts"): boolean {
+    const n = paidFrames(doc);
+    const title = doc === "hero" ? `the hero "${selected?.hero?.title}"` : "the 3 scripts";
+    return !n || confirm(`This replaces ${title} and its ${n} storyboard frames (about $${(n * 0.15).toFixed(2)} already spent). Continue?`);
   }
 
   async function run(action: string, extra: Record<string, unknown> = {}) {
@@ -222,6 +239,63 @@ export default function AdminJuniorMedia() {
     try { await call("delete", { id }); if (selected?.id === id) setSelected(null); await loadList(); } catch (e) { setErr(String(e)); }
   }
 
+  const swipeCard = (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base"><Bookmark className="h-4 w-4" />Swipe file</CardTitle>
+                <p className="text-xs text-muted-foreground">Links to content you love. The engine learns their hooks &amp; formats. Leave niche blank for global.</p>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <Input placeholder="Paste a link (IG, TikTok, YouTube, a page…)" value={swipeForm.url} onChange={(e) => setSwipeForm({ ...swipeForm, url: e.target.value })} />
+                <Textarea placeholder="Why you like it (the hook, the energy…)" rows={2} value={swipeForm.note} onChange={(e) => setSwipeForm({ ...swipeForm, note: e.target.value })} />
+                <select className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={swipeForm.niche} onChange={(e) => setSwipeForm({ ...swipeForm, niche: e.target.value })}>
+                  <option value="">Global (all brands)</option>{NICHES.map((n) => <option key={n}>{n}</option>)}
+                </select>
+                <Button className="w-full" size="sm" disabled={!swipeForm.url.trim() || busy === "swipe"} onClick={() => void addSwipe()}>
+                  {busy === "swipe" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}Save example
+                </Button>
+                <div className="grid gap-2 pt-1 sm:grid-cols-2 lg:grid-cols-3">
+                  {swipes.map((s) => (
+                    <div key={s.id} className="flex gap-2 rounded-md border p-2">
+                      {s.thumb && <img src={s.thumb} alt="" className="h-12 w-12 flex-none rounded object-cover" />}
+                      <div className="min-w-0 flex-1">
+                        <a href={s.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 truncate text-xs text-primary underline">{s.platform ?? "link"}<ExternalLink className="h-3 w-3 flex-none" /></a>
+                        <div className="truncate text-xs text-muted-foreground">{s.niche ?? "global"}{s.note ? ` · ${s.note}` : ""}</div>
+                        {s.analysis?.hook && <div className="line-clamp-2 text-[11px] text-muted-foreground">hook: {s.analysis.hook}</div>}
+                        {s.analysis?.evidence && <div className="text-[10px] text-muted-foreground">{s.analysis.evidence === "video_inspected" ? "video watched" : s.analysis.evidence.replace("_", " ")}{s.analysis.format ? ` · ${s.analysis.format}` : ""}</div>}
+                      </div>
+                      <button onClick={() => void removeSwipe(s.id)} className="flex-none text-muted-foreground hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+  );
+
+  const allImg = (xs: any[]) => xs.length > 0 && xs.every((x: any) => x.image);
+  const heroBeats = selected?.hero?.beats ?? [];
+  const scriptShots = (selected?.scripts?.videos ?? []).flatMap((v: any) => v.shots ?? []);
+  const missing = (xs: any[]) => xs.filter((x: any) => !x.image).length;
+  const steps = !selected ? [] : [
+    { key: "scrape", label: "Scrape", done: !!selected.content, busy: (b: string) => b === "scrape", onClick: () => void run("scrape") },
+    { key: "research", label: "Research niche", done: !!selected.research, busy: (b: string) => b === "research" || b === "concepts" || b.startsWith("ig_"), onClick: () => void run("research").then(() => igInspo()).then(() => run("concepts")) },
+    { key: "pick", label: "Pick concept", done: !!selected.hero?.approved_concept, disabled: !selected.research?.concepts?.length, busy: () => false, onClick: () => document.getElementById("concepts-anchor")?.scrollIntoView({ behavior: "smooth" }) },
+    { key: "hero", label: "Hero script", done: !!selected.hero, busy: (b: string) => b === "hero" || b.startsWith("approve"), onClick: () => { if (confirmOverwrite("hero")) void run("hero"); } },
+    { key: "hero_frames", label: "Hero frames", cost: selected.hero && missing(heroBeats) ? `$${(missing(heroBeats) * 0.15).toFixed(2)}` : undefined, done: allImg(heroBeats), disabled: !selected.hero, title: "Nano Banana Pro, about $0.15 per frame. Only missing frames are made.", busy: (b: string) => b === "storyboard:hero", onClick: () => { const n = missing(heroBeats); if (n && confirm(`Generate ${n} hero frames with Nano Banana Pro (about $${(n * 0.15).toFixed(2)})?`)) void run("storyboard", { target: "hero" }); } },
+    { key: "scripts", label: "3 scripts", done: !!selected.scripts, busy: (b: string) => b === "scripts", onClick: () => { if (confirmOverwrite("scripts")) void run("scripts"); } },
+    { key: "script_frames", label: "Script frames", cost: selected.scripts && missing(scriptShots) ? `$${(missing(scriptShots) * 0.15).toFixed(2)}` : undefined, done: allImg(scriptShots), disabled: !selected.scripts, title: "Nano Banana Pro, about $0.15 per frame. Only missing frames are made.", busy: (b: string) => b === "storyboard:scripts", onClick: () => { const n = missing(scriptShots); if (n && confirm(`Generate ${n} script frames with Nano Banana Pro (about $${(n * 0.15).toFixed(2)})?`)) void run("storyboard", { target: "scripts" }); } },
+    ...(selected.website ? [{ key: "audit", label: "Audit their site", done: !!selected.audit, busy: (b: string) => b === "audit", onClick: () => void run("audit") }] : []),
+    { key: "site", label: "Build site", done: !!selected.site_html, busy: (b: string) => b === "build_site", onClick: () => { if (!selected.site_html || confirm("Rebuild the site? The current draft is replaced.")) void run("build_site"); } },
+  ];
+  const nextStep = steps.find((s: any) => !s.done && !s.disabled)?.key ?? null;
+  const siteStatus = selected?.site_html ? (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <Badge variant={selected.site_published ? "default" : "secondary"}>Site: {selected.site_published ? "live" : "draft, offline"}</Badge>
+      <button className="text-primary underline" onClick={() => { const u = URL.createObjectURL(new Blob([selected.site_html!], { type: "text/html" })); window.open(u, "_blank"); }}>Preview draft</button>
+      <button className="text-primary underline" onClick={() => document.getElementById("site-anchor")?.scrollIntoView({ behavior: "smooth" })}>Publish settings</button>
+    </div>
+  ) : null;
+
   return (
     <SiteShell>
       <div className="mx-auto max-w-6xl px-4 py-8">
@@ -230,12 +304,17 @@ export default function AdminJuniorMedia() {
             <h1 className="text-2xl font-bold">Junior Media</h1>
             <p className="text-sm text-muted-foreground">Research → scripts → site audit → rebuilt site, per brand.</p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => void loadList()}><RefreshCw className="mr-2 h-4 w-4" />Refresh</Button>
+          <div className="flex gap-2">
+            <Button variant={view === "brands" ? "default" : "outline"} size="sm" onClick={() => setView("brands")}>Brands</Button>
+            <Button variant={view === "swipe" ? "default" : "outline"} size="sm" onClick={() => setView("swipe")}><Bookmark className="mr-2 h-4 w-4" />Swipe file ({swipes.length})</Button>
+            <Button variant="outline" size="sm" onClick={() => { void loadList(); void loadSwipes(); }}><RefreshCw className="mr-2 h-4 w-4" />Refresh</Button>
+          </div>
         </div>
 
         {err && <div className="mb-4 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
 
-        <div className="grid gap-6 md:grid-cols-[320px_minmax(0,1fr)]">
+        {view === "swipe" && swipeCard}
+        <div className={view === "swipe" ? "hidden" : "grid gap-6 md:grid-cols-[320px_minmax(0,1fr)]"}>
           {/* LEFT: new brand + list */}
           <div className="space-y-6">
             <Card>
@@ -268,6 +347,9 @@ export default function AdminJuniorMedia() {
                     <button className="flex-1 text-left" onClick={() => void openBrand(b.id)}>
                       <div className="text-sm font-medium">{b.name}</div>
                       <div className="text-xs text-muted-foreground">{b.niche ?? "—"} · {b.location ?? "—"}{b.site_published ? " · live" : ""}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {[b.research_at && "research", b.hero_title && `hero: ${b.hero_title}`, b.scripts_at && "scripts", b.site_slug && (b.site_published ? "site live" : "site draft")].filter(Boolean).join(" · ") || "empty"} · added {new Date(b.created_at).toLocaleDateString()}
+                      </div>
                     </button>
                     <button onClick={() => void removeBrand(b.id)} className="text-muted-foreground hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
                   </div>
@@ -275,35 +357,6 @@ export default function AdminJuniorMedia() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base"><Bookmark className="h-4 w-4" />Swipe file</CardTitle>
-                <p className="text-xs text-muted-foreground">Links to content you love. The engine learns their hooks &amp; formats. Leave niche blank for global.</p>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <Input placeholder="Paste a link (IG, TikTok, YouTube, a page…)" value={swipeForm.url} onChange={(e) => setSwipeForm({ ...swipeForm, url: e.target.value })} />
-                <Textarea placeholder="Why you like it (the hook, the energy…)" rows={2} value={swipeForm.note} onChange={(e) => setSwipeForm({ ...swipeForm, note: e.target.value })} />
-                <select className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={swipeForm.niche} onChange={(e) => setSwipeForm({ ...swipeForm, niche: e.target.value })}>
-                  <option value="">Global (all brands)</option>{NICHES.map((n) => <option key={n}>{n}</option>)}
-                </select>
-                <Button className="w-full" size="sm" disabled={!swipeForm.url.trim() || busy === "swipe"} onClick={() => void addSwipe()}>
-                  {busy === "swipe" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}Save example
-                </Button>
-                <div className="space-y-2 pt-1">
-                  {swipes.map((s) => (
-                    <div key={s.id} className="flex gap-2 rounded-md border p-2">
-                      {s.thumb && <img src={s.thumb} alt="" className="h-12 w-12 flex-none rounded object-cover" />}
-                      <div className="min-w-0 flex-1">
-                        <a href={s.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 truncate text-xs text-primary underline">{s.platform ?? "link"}<ExternalLink className="h-3 w-3 flex-none" /></a>
-                        <div className="truncate text-xs text-muted-foreground">{s.niche ?? "global"}{s.note ? ` · ${s.note}` : ""}</div>
-                        {s.analysis?.hook && <div className="truncate text-[11px] text-muted-foreground">hook: {s.analysis.hook}</div>}
-                      </div>
-                      <button onClick={() => void removeSwipe(s.id)} className="flex-none text-muted-foreground hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
           </div>
 
           {/* RIGHT: pipeline */}
@@ -318,15 +371,15 @@ export default function AdminJuniorMedia() {
                       <span className="text-xs font-normal text-muted-foreground">{selected.niche} · {selected.location}</span>
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="flex flex-wrap gap-2">
-                    <Button size="sm" disabled={!!busy} onClick={() => void run("scrape")}>{busy === "scrape" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ScanSearch className="mr-2 h-4 w-4" />}Scrape</Button>
-                    <Button size="sm" disabled={!!busy} onClick={() => void run("research").then(() => igInspo()).then(() => run("concepts"))}>{busy === "research" || busy === "concepts" || busy?.startsWith("ig_") ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}Research niche</Button>
-                    <Button size="sm" disabled={!!busy} onClick={() => void run("scripts")}>{busy === "scripts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}Make scripts</Button>
-                    <Button size="sm" disabled={!!busy || !selected.website} onClick={() => void run("audit")}>{busy === "audit" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gauge className="mr-2 h-4 w-4" />}Audit site</Button>
-                    <Button size="sm" disabled={!!busy} onClick={() => void run("build_site")}>{busy === "build_site" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}Build site</Button>
-                    <Button size="sm" disabled={!!busy} onClick={() => void run("hero")}>{busy === "hero" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Clapperboard className="mr-2 h-4 w-4" />}Hero script</Button>
-                    {selected.hero && <Button size="sm" variant="outline" disabled={!!busy} title="Nano Banana Pro, about $0.15 per frame. Only missing frames are made." onClick={() => { const n = (selected.hero?.beats ?? []).filter((b: any) => !b.image).length; if (n && confirm(`Generate ${n} hero frames with Nano Banana Pro (about $${(n * 0.15).toFixed(2)})?`)) void run("storyboard", { target: "hero" }); }}>{busy === "storyboard:hero" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Hero frames</Button>}
-                    {selected.scripts && <Button size="sm" variant="outline" disabled={!!busy} title="Nano Banana Pro, about $0.15 per frame. Only missing frames are made." onClick={() => { const n = (selected.scripts?.videos ?? []).flatMap((v: any) => v.shots ?? []).filter((x: any) => !x.image).length; if (n && confirm(`Generate ${n} script frames with Nano Banana Pro (about $${(n * 0.15).toFixed(2)})?`)) void run("storyboard", { target: "scripts" }); }}>{busy === "storyboard:scripts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Script frames</Button>}
+                  <CardContent className="space-y-3">
+                    {siteStatus}
+                    <div className="flex flex-wrap gap-2">{steps.map((s, i) => (
+                      <Button key={s.key} size="sm" variant={s.key === nextStep ? "default" : "outline"} disabled={!!busy || s.disabled} title={s.title} onClick={s.onClick}>
+                        {busy && s.busy(busy) ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : s.done ? <Check className="mr-1 h-4 w-4 text-green-500" /> : <span className="mr-1.5 text-xs opacity-60">{i + 1}</span>}
+                        {s.label}{s.cost ? <span className="ml-1.5 rounded bg-amber-500/20 px-1 text-[10px] text-amber-600">{s.cost}</span> : null}
+                      </Button>
+                    ))}</div>
+                    {nextStep && <p className="text-xs text-muted-foreground">Next: <b>{steps.find((s) => s.key === nextStep)?.label}</b>{nextStep === "pick" ? " (choose one in the concepts card below)" : ""}</p>}
                   </CardContent>
                 </Card>
 
@@ -347,6 +400,9 @@ export default function AdminJuniorMedia() {
                             <li key={i} className="flex justify-between border-b py-1"><span>{m.category ? <span className="text-muted-foreground">{m.category} · </span> : null}{m.name}</span><span className="font-medium">{m.price}</span></li>
                           ))}
                         </ul>
+                      ) : selected.asset_analysis?.photo_menu?.length ? (
+                        <div><div className="mb-1 text-xs text-muted-foreground">Read off their menu board photo ({selected.asset_analysis.photo_confirmed ? "confirmed" : "not confirmed yet"})</div>
+                          <ul className="grid gap-x-4 sm:grid-cols-2">{selected.asset_analysis.photo_menu.map((m: any, i: number) => <li key={i} className="flex justify-between border-b py-1"><span>{m.name}</span><span className="font-medium">{m.price}</span></li>)}</ul></div>
                       ) : <p className="text-muted-foreground">No menu or services found online. Add their Instagram handle or drop a photo of the menu board.</p>}
                       {selected.content.offers?.length > 0 && <div><b>Offers:</b> {selected.content.offers.join(" · ")}</div>}
                       {selected.content.sources?.length > 0 && (
@@ -456,7 +512,7 @@ export default function AdminJuniorMedia() {
                 {selected.research && (
                   <Card>
                     <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                      <CardTitle className="text-base">Pick a hero concept</CardTitle>
+                      <CardTitle id="concepts-anchor" className="text-base">Pick a hero concept</CardTitle>
                       <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void run("concepts")}>{busy === "concepts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}{selected.research.concepts?.length ? "New options" : "Get concepts"}</Button>
                     </CardHeader>
                     <CardContent className="space-y-2 text-sm">
@@ -553,7 +609,7 @@ export default function AdminJuniorMedia() {
                   <Card><CardHeader className="pb-2"><CardTitle className="text-base">Rebuilt site</CardTitle></CardHeader>
                     <CardContent className="space-y-3">
                       <div className="flex items-center gap-2 text-sm">
-                        <a href={siteUrl!} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-primary underline"><ExternalLink className="h-4 w-4" />/s/{selected.site_slug}</a>
+                        <a id="site-anchor" href={siteUrl!} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-primary underline"><ExternalLink className="h-4 w-4" />/s/{selected.site_slug}</a>
                         <Badge variant={selected.site_published ? "default" : "secondary"}>{selected.site_published ? "live" : "draft"}</Badge>
                         {selected.site_locked && <Badge variant="destructive">locked</Badge>}
                       </div>
