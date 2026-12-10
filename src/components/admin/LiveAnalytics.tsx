@@ -279,11 +279,11 @@ export default function LiveAnalytics() {
           </p>
           {failures.data && !failures.data.available ? (
             <p className="text-sm text-muted-foreground">Failure feed unavailable.</p>
-          ) : (failures.data?.list.length ?? 0) === 0 ? (
+          ) : (failures.data?.list?.length ?? 0) === 0 ? (
             <p className="text-sm text-muted-foreground">No failures in this window.</p>
           ) : (
             <div className="space-y-2">
-              {failures.data?.list.map((row) => (
+              {failures.data?.list?.map((row) => (
                 <Link
                   key={`${row.template_id ?? "unknown"}-${row.last_failed_at ?? ""}`}
                   to={`/admin/audits${row.template_id ? `?template=${encodeURIComponent(row.template_id)}` : ""}`}
@@ -383,7 +383,7 @@ export default function LiveAnalytics() {
         </h3>
         {templates.data && !templates.data.available ? (
           <p className="text-sm text-muted-foreground">Template activity unavailable.</p>
-        ) : (templates.data?.list.length ?? 0) === 0 ? (
+        ) : (templates.data?.list?.length ?? 0) === 0 ? (
           <p className="text-sm text-muted-foreground">No template runs in this range.</p>
         ) : (
           <div className="overflow-x-auto">
@@ -398,7 +398,7 @@ export default function LiveAnalytics() {
                 </tr>
               </thead>
               <tbody>
-                {templates.data?.list.map((row) => (
+                {templates.data?.list?.map((row) => (
                   <tr key={`${row.template_id ?? row.template}`} className="border-b border-border/15 last:border-0">
                     <td className="py-2 text-foreground">{row.template ?? row.template_id ?? "Unknown"}</td>
                     <td className="py-2 text-muted-foreground">{fmt(num(row.runs)) ?? "—"}</td>

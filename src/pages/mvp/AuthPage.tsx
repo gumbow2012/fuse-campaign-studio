@@ -55,6 +55,19 @@ export default function AuthPage() {
   // resolveIntentDestination already refuses /auth; keep the belt-and-braces default.
   const destination = resolveIntentDestination(intent) || "/app/templates";
 
+  /**
+   * When the visitor arrived mid-scene from the PS2 hero, show their saved scene and
+   * contextual copy instead of the generic sign-in header. The prompt rides in the
+   * already-sanitized returnTo (`/app/lab/retro?prompt=…`); parse it back out and let
+   * React escape it on render — never raw HTML, and never into analytics.
+   */
+  const scenePrompt = useMemo(() => {
+    const rt = intent.returnTo;
+    if (!rt || !rt.startsWith("/app/lab/retro") || !rt.includes("?")) return null;
+    const prompt = new URLSearchParams(rt.slice(rt.indexOf("?") + 1)).get("prompt")?.trim();
+    return prompt ? prompt.slice(0, 200) : null;
+  }, [intent.returnTo]);
+
   useEffect(() => {
     const referred = Boolean(searchParams.get("ref")) || Boolean(intent.referralCode);
     setInvited(referred || searchParams.get("invite") === "creator");
@@ -131,13 +144,24 @@ export default function AuthPage() {
               {/* Free is no longer a selectable membership — account creation is
                   framed as access, never as "start your free plan". */}
               <h1 className="font-display text-[1.75rem] font-bold leading-none tracking-[-0.04em] text-white">
-                {mode === "signup" ? "Create your FUSE account" : "ACCESS FUSE"}
+                {scenePrompt
+                  ? "Your scene is saved."
+                  : mode === "signup" ? "Create your FUSE account" : "ACCESS FUSE"}
               </h1>
               <p className="mt-2 text-sm leading-6 text-slate-400">
-                {mode === "signup"
+                {scenePrompt
+                  ? (mode === "signup"
+                      ? "Create your account to generate it."
+                      : "Sign in to generate it.")
+                  : mode === "signup"
                   ? "Start building campaigns with FUSE."
                   : "Sign in or create your account to continue."}
               </p>
+              {scenePrompt ? (
+                <div className="mt-3 rounded-lg border border-cyan-300/20 bg-cyan-400/[0.05] px-4 py-2.5 text-sm italic leading-6 text-slate-200">
+                  &ldquo;{scenePrompt}&rdquo;
+                </div>
+              ) : null}
 
               <UniversalAuthPanel
                 authSurface="auth_page"

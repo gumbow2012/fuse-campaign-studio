@@ -1,6 +1,14 @@
 import Navbar from "@/components/Navbar";
 import SiteIntelligence from "@/components/admin/SiteIntelligence";
 import LiveAnalytics from "@/components/admin/LiveAnalytics";
+import ErrorBoundary from "@/components/ErrorBoundary";
+
+/** One panel throwing used to blank the whole page via the app-wide boundary. */
+const PanelError = ({ name }: { name: string }) => (
+  <div className="my-6 rounded-xl border border-white/10 bg-black/20 px-5 py-6 text-sm text-muted-foreground">
+    The {name} panel couldn&apos;t load its data right now. The rest of the page is unaffected — reload to retry.
+  </div>
+);
 
 /**
  * /admin/analytics — FUSE LIVE.
@@ -16,8 +24,12 @@ const AdminAnalytics = () => (
         Real-time platform activity, generation health and funnel — measured data only.
       </p>
 
-      <LiveAnalytics />
-      <SiteIntelligence />
+      <ErrorBoundary fallback={<PanelError name="live analytics" />}>
+        <LiveAnalytics />
+      </ErrorBoundary>
+      <ErrorBoundary fallback={<PanelError name="site intelligence" />}>
+        <SiteIntelligence />
+      </ErrorBoundary>
     </div>
   </div>
 );

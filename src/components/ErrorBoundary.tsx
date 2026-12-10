@@ -2,6 +2,9 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 
 interface Props {
   children: ReactNode;
+  /** Scoped fallback: render this instead of the full-screen card so one failed
+   *  panel degrades in place rather than blanking the whole page. */
+  fallback?: ReactNode;
 }
 
 interface State {
@@ -26,6 +29,8 @@ class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (!this.state.error) return this.props.children;
+
+    if (this.props.fallback !== undefined) return <>{this.props.fallback}</>;
 
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-6">

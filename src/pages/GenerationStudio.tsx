@@ -368,6 +368,14 @@ const GRID_ZOOM_LEVELS = [
 
 const NEW_MODEL_KEYS: StudioModelKey[] = ["poly-2.5", "seedream-v5-flash", "seedance-2.5", "retro-ps2"];
 
+/**
+ * Customer-facing labels of our own PS2 models — the authoritative PS2-history filter.
+ * Membership is the model a row was made with, never a prompt that happens to say "PS2".
+ */
+const PS2_MODEL_LABELS = new Set(
+  STUDIO_MODELS.filter((m) => FUSE_MODEL_KEYS.includes(m.key)).map((m) => m.label),
+);
+
 const studioModelLabel = (payload: unknown): string | null => {
   const row = (payload ?? {}) as Record<string, unknown>;
   const key = typeof row.image_model === "string"
@@ -1197,6 +1205,13 @@ export default function GenerationStudio(
   const [confirmSingle, setConfirmSingle] = useState<Generation | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  /**
+   * On the Retro PS2 route the gallery defaults to PS2 images only — the dedicated tool
+   * should not open on a mixed history of unrelated photography and video. Turning it off
+   * is the "All creations" escape hatch. Rows with no model label are honestly
+   * not-known-to-be-PS2, so they appear only under All creations — never relabelled.
+   */
+  const [ps2Only, setPs2Only] = useState(initialModel === "retro-ps2");
   /** Per-grid page size so we batch-sign one page of thumbnails at a time. */
   const [gridPages, setGridPages] = useState<Record<string, number>>({});
   const composerRef = useRef<HTMLElement | null>(null);
@@ -1760,9 +1775,12 @@ export default function GenerationStudio(
   const visibleGenerations = useMemo(
     () =>
       generations.filter(
-        (entry) => entry.status !== "failed" && (!favoritesOnly || entry.favorited === true),
+        (entry) =>
+          entry.status !== "failed" &&
+          (!favoritesOnly || entry.favorited === true) &&
+          (!ps2Only || PS2_MODEL_LABELS.has(entry.modelLabel ?? "")),
       ),
-    [generations, favoritesOnly],
+    [generations, favoritesOnly, ps2Only],
   );
   const [clearingFailed, setClearingFailed] = useState(false);
 
@@ -2975,6 +2993,20 @@ export default function GenerationStudio(
             </div>
             <button
               type="button"
+              onClick={() => setPs2Only((prev) => !prev)}
+              aria-pressed={ps2Only}
+              title={ps2Only ? "Showing PS2 images only — click for all creations" : "Showing all creations"}
+              className={cn(
+                "pointer-events-auto flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-display text-[12px] font-semibold uppercase tracking-[0.08em] backdrop-blur-xl transition-colors",
+                ps2Only
+                  ? "border-[hsl(var(--electric-blue)/0.55)] bg-[hsl(var(--electric-blue)/0.18)] text-[hsl(var(--electric-cyan))]"
+                  : "border-white/12 bg-black/60 text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {ps2Only ? "PS2 only" : "All creations"}
+            </button>
+            <button
+              type="button"
               onClick={() => setFavoritesOnly((prev) => !prev)}
               aria-pressed={favoritesOnly}
               className={cn(
@@ -3007,9 +3039,22 @@ export default function GenerationStudio(
             <div className="flex min-h-[50vh] items-center justify-center pb-[260px]">
               <div className="text-center">
                 <Sparkles className="mx-auto mb-3 text-[hsl(var(--electric-cyan))]" size={24} />
-                <p className="text-sm text-muted-foreground">
-                  Your generations fill this space. Start with the composer below.
-                </p>
+                {ps2Only && generations.some((g) => g.status !== "failed") ? (
+                  <p className="text-sm text-muted-foreground">
+                    No PS2 images here yet.{" "}
+                    <button
+                      type="button"
+                      onClick={() => setPs2Only(false)}
+                      className="text-[hsl(var(--electric-cyan))] underline-offset-2 hover:underline"
+                    >
+                      Show all creations
+                    </button>
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Your generations fill this space. Start with the composer below.
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -3183,6 +3228,20 @@ export default function GenerationStudio(
                     <Images size={14} className="mr-1.5" /> ASSET LIBRARY
                   </TabsTrigger>
                 </TabsList>
+                <button
+                  type="button"
+                  onClick={() => setPs2Only((prev) => !prev)}
+                  aria-pressed={ps2Only}
+                  title={ps2Only ? "Showing PS2 images only — click for all creations" : "Showing all creations"}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-display text-[12px] font-semibold uppercase tracking-[0.08em] transition-all duration-200",
+                    ps2Only
+                      ? "border-[hsl(var(--electric-blue)/0.55)] bg-[hsl(var(--electric-blue)/0.18)] text-[hsl(var(--electric-cyan))]"
+                      : "border-white/12 bg-black/30 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {ps2Only ? "PS2 ONLY" : "ALL CREATIONS"}
+                </button>
                 <button
                   type="button"
                   onClick={() => setFavoritesOnly((prev) => !prev)}
