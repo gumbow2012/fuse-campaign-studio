@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
-  Loader2, Search, FileText, Gauge, Globe, Plus, Trash2, ExternalLink, Lock, LockOpen, RefreshCw,
+  Loader2, Search, FileText, Gauge, Globe, Plus, Trash2, ExternalLink, Lock, LockOpen, RefreshCw, Bookmark,
 } from "lucide-react";
 
 type BrandRow = {
@@ -36,17 +36,31 @@ export default function AdminJuniorMedia() {
   const [form, setForm] = useState({ ...EMPTY });
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [swipes, setSwipes] = useState<any[]>([]);
+  const [swipeForm, setSwipeForm] = useState({ url: "", note: "", niche: "" });
 
   const siteUrl = useMemo(() => (selected?.site_slug ? `${window.location.origin}/s/${selected.site_slug}` : null), [selected?.site_slug]);
 
   async function loadList() {
     try { const d = await call("list"); setBrands(d.brands ?? []); } catch (e) { setErr(String(e)); }
   }
+  async function loadSwipes() {
+    try { const d = await call("list_swipe"); setSwipes(d.swipe ?? []); } catch (e) { setErr(String(e)); }
+  }
+  async function addSwipe() {
+    if (!swipeForm.url.trim()) return;
+    setBusy("swipe"); setErr(null);
+    try { await call("add_swipe", swipeForm); setSwipeForm({ url: "", note: "", niche: "" }); await loadSwipes(); }
+    catch (e) { setErr(String(e)); } finally { setBusy(null); }
+  }
+  async function removeSwipe(id: string) {
+    try { await call("delete_swipe", { id }); await loadSwipes(); } catch (e) { setErr(String(e)); }
+  }
   async function openBrand(id: string) {
     setErr(null);
     try { const d = await call("get", { id }); setSelected(d.brand); } catch (e) { setErr(String(e)); }
   }
-  useEffect(() => { void loadList(); }, []);
+  useEffect(() => { void loadList(); void loadSwipes(); }, []);
 
   async function saveBrand() {
     setBusy("save"); setErr(null);
@@ -130,6 +144,36 @@ export default function AdminJuniorMedia() {
                 ))}
               </CardContent>
             </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base"><Bookmark className="h-4 w-4" />Swipe file</CardTitle>
+                <p className="text-xs text-muted-foreground">Links to content you love. The engine learns their hooks &amp; formats. Leave niche blank for global.</p>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <Input placeholder="Paste a link (IG, TikTok, YouTube, a page…)" value={swipeForm.url} onChange={(e) => setSwipeForm({ ...swipeForm, url: e.target.value })} />
+                <Textarea placeholder="Why you like it (the hook, the energy…)" rows={2} value={swipeForm.note} onChange={(e) => setSwipeForm({ ...swipeForm, note: e.target.value })} />
+                <select className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={swipeForm.niche} onChange={(e) => setSwipeForm({ ...swipeForm, niche: e.target.value })}>
+                  <option value="">Global (all brands)</option>{NICHES.map((n) => <option key={n}>{n}</option>)}
+                </select>
+                <Button className="w-full" size="sm" disabled={!swipeForm.url.trim() || busy === "swipe"} onClick={() => void addSwipe()}>
+                  {busy === "swipe" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}Save example
+                </Button>
+                <div className="space-y-2 pt-1">
+                  {swipes.map((s) => (
+                    <div key={s.id} className="flex gap-2 rounded-md border p-2">
+                      {s.thumb && <img src={s.thumb} alt="" className="h-12 w-12 flex-none rounded object-cover" />}
+                      <div className="min-w-0 flex-1">
+                        <a href={s.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 truncate text-xs text-primary underline">{s.platform ?? "link"}<ExternalLink className="h-3 w-3 flex-none" /></a>
+                        <div className="truncate text-xs text-muted-foreground">{s.niche ?? "global"}{s.note ? ` · ${s.note}` : ""}</div>
+                        {s.analysis?.hook && <div className="truncate text-[11px] text-muted-foreground">hook: {s.analysis.hook}</div>}
+                      </div>
+                      <button onClick={() => void removeSwipe(s.id)} className="flex-none text-muted-foreground hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
           </div>
 
           {/* RIGHT: pipeline */}
@@ -164,17 +208,38 @@ export default function AdminJuniorMedia() {
                 )}
 
                 {selected.scripts?.videos?.length > 0 && (
-                  <Card><CardHeader className="pb-2"><CardTitle className="text-base">Scripts ({selected.scripts.videos.length} videos)</CardTitle></CardHeader>
+                  <Card><CardHeader className="pb-2"><CardTitle className="text-base">Scripts &amp; storyboard ({selected.scripts.videos.length} videos)</CardTitle></CardHeader>
                     <CardContent className="space-y-4">
+                      {Array.isArray(selected.scripts.references_used) && selected.scripts.references_used.length > 0 && (
+                        <div className="rounded-md border bg-muted/40 p-2">
+                          <div className="mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground"><Bookmark className="h-3 w-3" />References it drew from</div>
+                          <div className="flex flex-wrap gap-2">
+                            {selected.scripts.references_used.map((r: any, i: number) => (
+                              <a key={i} href={r.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs text-primary underline">
+                                {r.platform ?? "link"}{r.note ? `: ${String(r.note).slice(0, 32)}` : ""}<ExternalLink className="h-3 w-3" />
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {selected.scripts.videos.map((v: any, i: number) => (
                         <div key={i} className="rounded-md border p-3">
                           <div className="mb-1 flex items-center gap-2"><Badge>{v.type}</Badge><span className="font-semibold">{v.title}</span></div>
                           <p className="whitespace-pre-wrap text-sm">{v.general}</p>
                           {v.client && <div className="mt-2 rounded bg-muted p-2 text-sm"><b>Owner reads:</b> {v.client}</div>}
-                          {Array.isArray(v.shots) && (
-                            <table className="mt-2 w-full text-xs"><thead><tr className="text-muted-foreground"><th className="text-left">Time</th><th className="text-left">Shot</th><th className="text-left">On-screen</th></tr></thead>
-                              <tbody>{v.shots.map((s: any, j: number) => <tr key={j} className="border-t"><td className="py-1 pr-2 align-top">{s.time}</td><td className="py-1 pr-2 align-top">{s.shot}</td><td className="py-1 align-top">{s.on_screen_text}</td></tr>)}</tbody>
-                            </table>
+                          {Array.isArray(v.shots) && v.shots.length > 0 && (
+                            <div className="mt-3 flex gap-3 overflow-x-auto pb-2">
+                              {v.shots.map((s: any, j: number) => (
+                                <div key={j} className="w-36 flex-none">
+                                  <div className="relative flex aspect-[9/16] flex-col justify-between overflow-hidden rounded-md border bg-gradient-to-b from-zinc-800 to-black p-2 text-white">
+                                    <span className="self-start rounded bg-black/50 px-1 text-[10px]">{s.time}</span>
+                                    {s.on_screen_text && <span className="text-center text-sm font-extrabold uppercase leading-tight drop-shadow">{s.on_screen_text}</span>}
+                                    <span className="text-[10px] leading-tight text-zinc-300">{s.frame}</span>
+                                  </div>
+                                  <div className="mt-1 text-[11px] leading-snug text-muted-foreground"><b>{s.shot}</b>{s.audio ? ` · ${s.audio}` : ""}</div>
+                                </div>
+                              ))}
+                            </div>
                           )}
                           {v.caption && <p className="mt-2 text-xs text-muted-foreground">{v.caption}</p>}
                         </div>
