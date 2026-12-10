@@ -87,6 +87,15 @@ async function askClaudeJson(prompt: string, schema: unknown, maxTokens = 16000)
   return JSON.parse(text);
 }
 
+// Generate, and if the copy uses banned phrases, regenerate once naming them.
+async function askJsonClean(args: { prompt: string; schema: any; maxOutputTokens?: number; temperature?: number }): Promise<any> {
+  const first = await askGeminiJson(args);
+  const hits = bannedHits(JSON.stringify(first));
+  if (!hits.length) return first;
+  const second = await askGeminiJson({ ...args, prompt: `${args.prompt}\n\nYOUR LAST DRAFT USED BANNED PHRASES: ${hits.join(", ")}. Do not use them or anything like them.` });
+  return { ...second, banned_hits: bannedHits(JSON.stringify(second)) };
+}
+
 async function askGeminiJson(args: {
   prompt: string;
   schema: unknown;
@@ -348,6 +357,16 @@ function swipeBlock(swipes: any[]): string {
 }
 
 // ---------- prompts ----------
+const BANNED = ["hits different", "gatekeep", "if you know you know", "the real deal", "made with love", "made with heart", "come hungry", "leave happy", "leave as family", "taste the tradition", "elevate", "unlock", "next level", "game changer", "authentic", "experience", "journey", "vibes", "say less", "mouthwatering", "irresistible", "look no further", "your new favorite"];
+
+// Banned phrases (and em dashes) found in customer-facing text. Tags/attributes stripped first.
+function bannedHits(text: string): string[] {
+  const t = text.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, " ").replace(/<[^>]+>/g, " ").toLowerCase();
+  const hits = BANNED.filter((w) => new RegExp(`\\b${w.replace(/ /g, "\\s+")}`, "i").test(t));
+  if (t.includes("\u2014")) hits.push("em dash");
+  return hits;
+}
+
 const HOUSE_RULES = `
 You write short-form video scripts for a done-for-you content studio that films local businesses and makes them look cinematic.
 Rules:
@@ -360,7 +379,7 @@ PRODUCTION REALITY: Junior films alone on an iPhone. No crew, no gimbal, no ligh
 VOICE — this is what separates us from AI slop:
 - Write like a person from that neighborhood talks: short, plain, specific. Owner lines sound like the owner (Spanish or Spanglish is fine when it fits). Read every line out loud; if nobody would say it, cut it.
 - Specific beats generic: a real dish, a real price, a real hour, a real detail ("we press the tortillas by hand", "open till 9"). Never generic praise.
-- BANNED words/phrases: hits different, gatekeep, if you know you know, the real deal, made with love/heart, come hungry, leave happy/as family, taste the tradition, elevate, unlock, next level, game changer, authentic, experience, journey, vibes, say less, mouthwatering, irresistible, look no further, your new favorite. No em dashes. No exclamation-mark spam.
+- BANNED words/phrases: ${BANNED.join(", ")}. No em dashes. No exclamation-mark spam.
 - On-screen text: max 6 words, no emoji. Captions: one or two plain sentences, max 2 hashtags.
 - NEVER invent offers, discounts, freebies, prices, menu items, awards or claims. Only use the offer/menu/facts given below; if there is no offer, the CTA is simply where/when to come or the phone number.
 `;
@@ -1053,7 +1072,7 @@ async function handle(action: string, payload: any, admin: ReturnType<typeof cre
       const { data: brand, error } = await admin.from("junior_brands").select("*").eq("id", payload.id).single();
       if (error) throw new Error(error.message);
       const swipes = await getSwipes(admin, brand.niche ?? null);
-      const out = await askGeminiJson({ prompt: scriptsPrompt(brand, brand.research, swipes), schema: SCRIPTS_SCHEMA, maxOutputTokens: 16384, temperature: 0.8 });
+      const out = await askJsonClean({ prompt: scriptsPrompt(brand, brand.research, swipes), schema: SCRIPTS_SCHEMA, maxOutputTokens: 16384, temperature: 0.8 });
       const scripts = {
         videos: out.videos ?? [],
         references_used: swipes.map((s) => ({ url: s.url, platform: s.platform, title: s.title, thumb: s.thumb, note: s.note })),
@@ -1100,7 +1119,13 @@ Score it 0-100. List what's bad, what's missing, the CRO issues, quick wins, and
       const prompt = `You are a senior web designer building the real public website for a local business. Customers will see this page.
 Build a single-page, mobile-first website. Return ONLY a complete valid HTML document (<!DOCTYPE html>...), no markdown, no explanation. Inline all CSS in a <style> tag. No external JS. Google Fonts via <link> is allowed.
 DESIGN: it must look like a real, confident local brand, not a template or an AI demo. One strong display font + one text font, a palette from the brand colours, generous spacing, big real photography, short copy. No gradients-on-everything, no glassmorphism, no emoji, no "badge" labels, no icon soup. If there are few or no photos, lean on bold typography and colour blocks instead of empty image boxes.
-COPY: plain and specific, in the voice of the business. Banned: elevate, authentic, experience, journey, mouthwatering, irresistible, look no further, game changer, next level, "made with love". No em dashes.
+COPY: plain and specific, in the voice of the business. Banned words/phrases: ${BANNED.join(", ")}. No em dashes. Never claim popularity, crowds, lines, "best", awards or anything not in the facts below.
+CONVERSION RULES (mobile first, the visitor is deciding whether to come now):
+- If POSTED NOTICES are marked confirmed (closures, holiday dates), show them as a full-width banner at the very top of the page, exactly as posted.
+- Hero: real padding (at least 20px each side), text sits on a dark scrim over the photo so it is always readable. Headline + ONE short line with the days/hours. For restaurants, food trucks and anything people visit, the primary button is "Get directions" (Google Maps link with the address); calling is the secondary button. Do not stack more than one call button in the first screen besides the sticky call bar.
+- Directly under the hero buttons, an "open now" line computed by a tiny inline <script> from the real hours ("Open now, until 9 PM" / "Closed today, open Tuesday at noon"). Skip it if hours are unknown.
+- Menu/services: list EVERY confirmed item with its price as given, grouped sensibly. This is the most important section after the hero. If there is a menu photo, show it beside the list.
+- Keep it short: hero, menu/services, photos, location + hours (with directions), review button, footer. No stat blocks that repeat the hours or address.
 NEVER put internal material on the page: no video concepts, scripts, shot lists, hooks, storyboards, audit notes, "concept", "featured video", marketing strategy or anything addressed to us rather than to customers.
 
 Must include: a hero with the name + a strong headline + a primary call-to-action (call / order / book), the offer, what they're known for, a menu/services section, location + hours, and a sticky click-to-call button. Use their vibe/colors.
@@ -1120,9 +1145,14 @@ DETECTED BRAND COLORS: ${JSON.stringify(a.palette?.length ? a.palette : brand.au
       let html = await askClaudeHtml(prompt).catch(() => null);
       if (!html) { builtBy = "gemini"; html = await askGeminiText({ prompt, maxOutputTokens: 32768, temperature: 0.5 }); }
       html = html.replace(/^```(?:html)?\s*/i, "").replace(/```\s*$/i, "").trim();
+      const hits = bannedHits(html);
+      if (hits.length && builtBy === "claude") {
+        const fixed = await askClaudeHtml(`Rewrite ONLY the visible copy of this HTML page to remove these banned phrases: ${hits.join(", ")} (em dash means replace every \u2014 with a comma, colon or period). Change nothing else. Return the complete HTML document only.\n\n${html}`).catch(() => null);
+        if (fixed) html = fixed.replace(/^```(?:html)?\s*/i, "").replace(/```\s*$/i, "").trim();
+      }
       const slug = brand.site_slug || `${slugify(brand.name)}-${brand.id.slice(0, 6)}`;
       await admin.from("junior_brands").update({ site_html: html, site_slug: slug }).eq("id", brand.id);
-      return { slug, length: html.length, built_by: builtBy };
+      return { slug, length: html.length, built_by: builtBy, banned_hits: bannedHits(html) };
     }
     case "publish": {
       const { error } = await admin.from("junior_brands").update({ site_published: payload.published !== false }).eq("id", payload.id);
@@ -1317,7 +1347,7 @@ Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), a
 production: honest effort estimate for Junior alone on an iPhone: effort (low/medium/high), shoot_time, edit_time, needs (every person, time of day, prop or permission that must be arranged, e.g. "a regular customer willing to be on camera", "footage at 9 PM close"), risks.
 simple_version: a fallback cut of the same idea that one person can shoot in under 30 minutes during one normal visit, 4-6 shots.
 b_roll: 6-10 extra iPhone clips to grab on the day (what + how).`;
-      const hero = await askGeminiJson({ prompt, schema: HERO_SCHEMA, maxOutputTokens: 16384, temperature: 0.8 });
+      const hero = await askJsonClean({ prompt, schema: HERO_SCHEMA, maxOutputTokens: 16384, temperature: 0.8 });
       const saved = {
         ...hero,
         approved_concept: picked ?? null,
@@ -1413,7 +1443,9 @@ b_roll: 6-10 extra iPhone clips to grab on the day (what + how).`;
       const { data: brand, error } = await admin.from("junior_brands").select("asset_analysis").eq("id", payload.id).single();
       if (error) throw new Error(error.message);
       if (!brand.asset_analysis) throw new Error("Analyze the photos first.");
-      const asset_analysis = { ...brand.asset_analysis, photo_confirmed: payload.confirmed !== false };
+      const asset_analysis = { ...brand.asset_analysis, photo_confirmed: payload.confirmed !== false,
+        ...(Array.isArray(payload.photo_menu) ? { photo_menu: payload.photo_menu } : {}),
+        ...(Array.isArray(payload.photo_notices) ? { photo_notices: payload.photo_notices } : {}) };
       await admin.from("junior_brands").update({ asset_analysis }).eq("id", payload.id);
       return { asset_analysis };
     }
