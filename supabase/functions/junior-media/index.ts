@@ -14,6 +14,7 @@
  */
 
 import { GoogleGenAI, Type } from "https://esm.sh/@google/genai@1.29.0";
+import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { fal } from "npm:@fal-ai/client";
 import { runImageEdit, TEXT_IMAGE_MODEL } from "../_shared/fal.ts";
 import {
@@ -626,6 +627,83 @@ async function scrapeInstagram(handle: string): Promise<{ posts: { image: string
   }
 }
 
+// ---------- Instagram inspiration: hashtag search -> top reels -> Gemini actually watches them ----------
+const NICHE_TAGS: Record<string, string[]> = {
+  "taco truck / pop-up": ["tacotruck", "taqueria"],
+  restaurant: ["restaurantmarketing", "foodreels"],
+  "mexican grocery": ["carniceria", "mercado"],
+  "tire shop": ["tireshop", "tires"],
+  welding: ["welding", "welder"],
+  electrician: ["electrician", "electricalwork"],
+  plumber: ["plumber", "plumbing"],
+  flooring: ["flooring", "floorinstall"],
+  roofing: ["roofing", "roofer"],
+  cemetery: ["headstones", "memorials"],
+};
+
+function nicheTags(niche: string | null): string[] {
+  const n = (niche ?? "").toLowerCase().trim();
+  return NICHE_TAGS[n] ?? (n ? [n.replace(/[^a-z0-9]/g, "")].filter(Boolean) : []);
+}
+
+const REEL_WATCH_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    what_happens: { type: Type.STRING },
+    hook_first_2s: { type: Type.STRING },
+    on_screen_text: { type: Type.STRING },
+    format: { type: Type.STRING },
+    why_it_works: { type: Type.STRING },
+    how_to_adapt: { type: Type.STRING },
+    usefulness: { type: Type.INTEGER },
+  },
+  required: ["what_happens", "hook_first_2s", "on_screen_text", "format", "why_it_works", "how_to_adapt", "usefulness"],
+};
+
+async function fetchHashtagReels(tags: string[], perTag = 20): Promise<{ reels: any[]; note: string }> {
+  const token = Deno.env.get("APIFY_TOKEN")?.trim();
+  if (!token) return { reels: [], note: "Instagram search isn't configured (APIFY_TOKEN)." };
+  try {
+    const res = await fetch(
+      `https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=75`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ directUrls: tags.map((t) => `https://www.instagram.com/explore/tags/${encodeURIComponent(t)}/`), resultsType: "posts", resultsLimit: perTag, addParentData: false }),
+      },
+    );
+    if (!res.ok) return { reels: [], note: `Instagram search failed (${res.status}).` };
+    const items = (await res.json().catch(() => [])) as any[];
+    const seen = new Set<string>();
+    const reels = items
+      .filter((i) => typeof i?.videoUrl === "string" && i.url && !seen.has(i.url) && seen.add(i.url))
+      .map((i) => ({
+        url: String(i.url), video: String(i.videoUrl), thumb: i.displayUrl ?? null, owner: i.ownerUsername ?? "",
+        caption: String(i.caption ?? "").slice(0, 400), views: Number(i.videoPlayCount ?? i.videoViewCount ?? 0),
+        likes: Number(i.likesCount ?? 0), seconds: Number(i.videoDuration ?? 0),
+      }))
+      .sort((a, b) => (b.views || b.likes * 30) - (a.views || a.likes * 30));
+    return { reels, note: `Searched #${tags.join(" #")}: ${items.length} posts, ${reels.length} reels.` };
+  } catch (e) {
+    return { reels: [], note: `Instagram search error (${errorMessage(e)}).` };
+  }
+}
+
+async function watchReel(reel: any, niche: string | null): Promise<Record<string, any> | null> {
+  const res = await fetch(reel.video).catch(() => null);
+  if (!res?.ok) return null;
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.byteLength > 15 * 1024 * 1024) return null; // inline video limit + worker memory
+  return await askGeminiJson({
+    prompt: `Watch this Instagram reel (from @${reel.owner}, ${reel.views || "?"} views, ${reel.likes} likes). We make short videos for local businesses (${niche ?? "local business"}).
+Describe ONLY what you actually see and hear. what_happens: shot by shot with rough timestamps. hook_first_2s: exactly what the viewer sees/hears first. on_screen_text: the text that appears, verbatim. format: one short label. why_it_works: one sentence. how_to_adapt: how a small local ${niche ?? "business"} could shoot its own version with a phone. usefulness: 1-10 for that purpose (low if it's a big brand, a meme unrelated to the business, or not about the product).
+Caption: ${reel.caption}`,
+    schema: REEL_WATCH_SCHEMA,
+    images: [{ mimeType: "video/mp4", data: encodeBase64(buf) }],
+    temperature: 0.3,
+  }).catch(() => null);
+}
+
 // Copy images into the public bucket so the site never hotlinks expiring CDN URLs.
 async function copyImages(
   admin: ReturnType<typeof createAdminClient>,
@@ -1211,6 +1289,45 @@ Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), a
       }));
       await admin.from("junior_brands").update(target === "hero" ? { hero: doc } : { scripts: doc }).eq("id", brand.id);
       return { target, frames: made, failed: failures.length, errors: failures.slice(0, 3), est_usd: +(made * 0.15).toFixed(2), with_refs: refs.length };
+    }
+    case "ig_inspo": {
+      // Search Instagram hashtags, take the most-viewed reels, have Gemini watch them, save the useful ones to the swipe file.
+      const { data: brand, error } = await admin.from("junior_brands").select("id,niche").eq("id", payload.id).single();
+      if (error) throw new Error(error.message);
+      const tags = (Array.isArray(payload.hashtags) && payload.hashtags.length ? payload.hashtags : nicheTags(brand.niche))
+        .map((t: string) => String(t).replace(/^#/, "").trim().toLowerCase()).filter(Boolean).slice(0, 3);
+      if (!tags.length) throw new Error("No hashtags for this niche; pass some.");
+      const { reels, note } = await fetchHashtagReels(tags);
+      const { data: existing } = await admin.from("junior_swipe").select("url");
+      const known = new Set((existing ?? []).map((r: any) => r.url));
+      const queue = reels.filter((r) => !known.has(r.url) && (!r.seconds || r.seconds <= 90)).slice(0, Math.min(Number(payload.limit) || 10, 10));
+      const { data: full } = await admin.from("junior_brands").select("research").eq("id", brand.id).single();
+      await admin.from("junior_brands").update({ research: { ...(full?.research ?? {}), ig_queue: queue, ig_tags: tags, ig_note: note } }).eq("id", brand.id);
+      return { note, tags, considered: reels.length, queued: queue.length };
+    }
+    case "ig_watch": {
+      // Watch the next few queued reels (memory-bounded: 3 videos per call). Call until remaining = 0.
+      const { data: brand, error } = await admin.from("junior_brands").select("id,niche,research").eq("id", payload.id).single();
+      if (error) throw new Error(error.message);
+      const queue: any[] = brand.research?.ig_queue ?? [];
+      const tags: string[] = brand.research?.ig_tags ?? [];
+      const batch = queue.slice(0, 3);
+      const watched = await Promise.all(batch.map(async (r) => ({ r, a: await watchReel(r, brand.niche).catch(() => null) })));
+      const saved: any[] = [];
+      for (const { r, a } of watched) {
+        if (!a || Number(a.usefulness) < 5) continue;
+        const row = {
+          url: r.url, platform: "instagram", niche: brand.niche ?? null,
+          title: `@${r.owner}${r.views ? ` · ${r.views.toLocaleString()} views` : ""}`, thumb: r.thumb,
+          note: `AUTO (video watched by Gemini, #${tags.join(" #")}): ${a.what_happens}`,
+          analysis: { hook: a.hook_first_2s, format: a.format, why_it_works: a.why_it_works, on_screen_text: a.on_screen_text, how_to_adapt: a.how_to_adapt, usefulness: a.usefulness, views: r.views, likes: r.likes, evidence: "video_inspected", source: "ig_hashtag" },
+        };
+        const { data } = await admin.from("junior_swipe").insert(row).select().single();
+        if (data) saved.push({ url: r.url, title: row.title, format: a.format, hook: a.hook_first_2s, usefulness: a.usefulness });
+      }
+      const remaining = queue.slice(batch.length);
+      await admin.from("junior_brands").update({ research: { ...brand.research, ig_queue: remaining } }).eq("id", brand.id);
+      return { watched: watched.filter((w) => w.a).length, skipped: watched.filter((w) => !w.a || Number(w.a.usefulness) < 5).length, saved, remaining: remaining.length };
     }
     case "list_swipe": {
       const { data, error } = await admin.from("junior_swipe").select("*").order("created_at", { ascending: false });

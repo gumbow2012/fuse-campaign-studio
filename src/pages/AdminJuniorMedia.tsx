@@ -108,6 +108,21 @@ export default function AdminJuniorMedia() {
     } catch (e) { setErr(String(e)); } finally { setBusy(null); }
   }
 
+  // Instagram: search hashtags, then watch the queued reels 3 at a time (each call stays under the worker memory limit).
+  async function igInspo() {
+    if (!selected) return;
+    setErr(null);
+    try {
+      setBusy("ig_inspo");
+      const q = await call("ig_inspo", { id: selected.id });
+      let remaining = q.queued ?? 0, guard = 0;
+      while (remaining > 0 && guard++ < 5) {
+        setBusy(`ig_watch:${remaining}`);
+        remaining = (await call("ig_watch", { id: selected.id })).remaining ?? 0;
+      }
+    } catch (e) { setErr(String(e)); } finally { setBusy(null); }
+  }
+
   // Approve a concept: hero script from it, then storyboard frames (~$0.15 each, confirmed first).
   async function approveConcept() {
     if (!selected || pick === null) return;
@@ -264,7 +279,7 @@ export default function AdminJuniorMedia() {
                   </CardHeader>
                   <CardContent className="flex flex-wrap gap-2">
                     <Button size="sm" disabled={!!busy} onClick={() => void run("scrape")}>{busy === "scrape" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ScanSearch className="mr-2 h-4 w-4" />}Scrape</Button>
-                    <Button size="sm" disabled={!!busy} onClick={() => void run("research").then(() => run("concepts"))}>{busy === "research" || busy === "concepts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}Research niche</Button>
+                    <Button size="sm" disabled={!!busy} onClick={() => void run("research").then(() => igInspo()).then(() => run("concepts"))}>{busy === "research" || busy === "concepts" || busy?.startsWith("ig_") ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}Research niche</Button>
                     <Button size="sm" disabled={!!busy} onClick={() => void run("scripts")}>{busy === "scripts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}Make scripts</Button>
                     <Button size="sm" disabled={!!busy || !selected.website} onClick={() => void run("audit")}>{busy === "audit" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gauge className="mr-2 h-4 w-4" />}Audit site</Button>
                     <Button size="sm" disabled={!!busy} onClick={() => void run("build_site")}>{busy === "build_site" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}Build site</Button>
