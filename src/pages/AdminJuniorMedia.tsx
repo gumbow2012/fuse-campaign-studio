@@ -6,8 +6,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { uploadRunInputFile } from "@/services/runInputUpload";
 import {
-  Loader2, Search, FileText, Gauge, Globe, Plus, Trash2, ExternalLink, Lock, LockOpen, RefreshCw, Bookmark,
+  Loader2, Search, FileText, Gauge, Globe, Plus, Trash2, ExternalLink, Lock, LockOpen, RefreshCw, Bookmark, Download, Sparkles, Upload, Clapperboard, ScanSearch,
 } from "lucide-react";
 
 type BrandRow = {
@@ -18,10 +19,44 @@ type Brand = BrandRow & {
   handle: string | null; package: string | null; hook: string | null; deal: string | null;
   filmable: string | null; assets: { name?: string; url?: string }[];
   research: any; scripts: any; audit: any; site_html: string | null;
+  content: any; asset_analysis: any; hero: any;
 };
 
 const NICHES = ["Taco truck / pop-up","Restaurant","Mexican grocery","Tire shop","Welding","Electrician","Plumber","Flooring","Roofing","Cemetery","Other"];
 const EMPTY = { name:"", handle:"", niche:"", location:"", website:"", package:"", hook:"", deal:"", filmable:"", assets:"" };
+
+const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+
+// Print-styled hero script -> browser "Save as PDF". No PDF dependency.
+function printHero(brand: Brand) {
+  const h = brand.hero;
+  const w = window.open("", "_blank");
+  if (!w || !h) return;
+  const beats = (h.beats ?? []).map((b: any) => `
+    <tr><td class="t">${esc(b.t_start)}–${esc(b.t_end)}s</td>
+      <td><div class="frame">${esc(b.on_screen_text ? b.on_screen_text.toUpperCase() : "")}<span>${esc(b.frame)}</span></div></td>
+      <td><b>Action</b> ${esc(b.action)}<br><b>Camera</b> ${esc(b.camera)}${b.vo ? `<br><b>VO</b> “${esc(b.vo)}”` : ""}${b.sound ? `<br><b>Sound</b> ${esc(b.sound)}` : ""}${b.transition ? `<br><b>Cut</b> ${esc(b.transition)}` : ""}</td></tr>`).join("");
+  const list = (t: string, xs?: string[]) => (xs?.length ? `<h3>${t}</h3><ul>${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
+  w.document.write(`<!DOCTYPE html><html><head><title>${esc(brand.name)} — ${esc(h.title)}</title><style>
+    body{font:12px/1.45 -apple-system,Helvetica,sans-serif;color:#111;margin:32px}
+    h1{font-size:22px;margin:0}h2{font-size:13px;font-weight:400;color:#555;margin:4px 0 16px}h3{font-size:13px;margin:18px 0 6px}
+    table{width:100%;border-collapse:collapse}td{border-top:1px solid #ddd;padding:8px;vertical-align:top}
+    td.t{width:56px;font-weight:700;white-space:nowrap}
+    .frame{width:110px;aspect-ratio:9/16;background:linear-gradient(160deg,#27272a,#09090b);color:#fff;border-radius:6px;padding:6px;font-size:8px;font-weight:800;display:flex;flex-direction:column;justify-content:space-between}
+    .frame span{font-weight:400;font-size:7.5px;color:#d4d4d8}tr{break-inside:avoid}
+  </style></head><body>
+    <h1>${esc(h.title)}</h1><h2>${esc(brand.name)} · ${esc(h.duration_seconds)}s · ${esc(h.logline)}</h2>
+    <p>${esc(h.concept)}</p>
+    <table>${beats}</table>
+    ${list("Cast", h.cast)}${list("Props", h.props)}${list("Locations", h.locations)}
+    ${h.director_notes ? `<h3>Director notes</h3><p>${esc(h.director_notes)}</p>` : ""}
+    ${h.caption ? `<h3>Caption</h3><p>${esc(h.caption)}</p>` : ""}
+    ${h.references_used?.length ? `<h3>References</h3><ul>${h.references_used.map((r: any) => `<li>${esc(r.title || r.url)} — ${esc(r.url)}</li>`).join("")}</ul>` : ""}
+  </body></html>`);
+  w.document.close();
+  w.onload = () => w.print();
+  setTimeout(() => w.print(), 600);
+}
 
 async function call(action: string, payload: Record<string, unknown> = {}) {
   const { data, error } = await supabase.functions.invoke("junior-media", { body: { action, ...payload } });
@@ -76,6 +111,19 @@ export default function AdminJuniorMedia() {
     setBusy(action); setErr(null);
     try { await call(action, { id: selected.id }); await openBrand(selected.id); await loadList(); }
     catch (e) { setErr(String(e)); } finally { setBusy(null); }
+  }
+
+  async function addFiles(files: FileList | File[]) {
+    if (!selected) return;
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/"));
+    if (!list.length) return;
+    setBusy("upload"); setErr(null);
+    try {
+      const assets = [];
+      for (const f of list) assets.push({ url: await uploadRunInputFile(f), name: f.name, type: f.type });
+      await call("add_assets", { id: selected.id, assets });
+      await openBrand(selected.id);
+    } catch (e) { setErr(String(e)); } finally { setBusy(null); }
   }
 
   async function toggle(action: "publish" | "lock", value: boolean) {
@@ -189,12 +237,118 @@ export default function AdminJuniorMedia() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={!!busy} onClick={() => void run("scrape")}>{busy === "scrape" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ScanSearch className="mr-2 h-4 w-4" />}Scrape</Button>
                     <Button size="sm" disabled={!!busy} onClick={() => void run("research")}>{busy === "research" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}Research niche</Button>
                     <Button size="sm" disabled={!!busy} onClick={() => void run("scripts")}>{busy === "scripts" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileText className="mr-2 h-4 w-4" />}Make scripts</Button>
                     <Button size="sm" disabled={!!busy || !selected.website} onClick={() => void run("audit")}>{busy === "audit" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gauge className="mr-2 h-4 w-4" />}Audit site</Button>
                     <Button size="sm" disabled={!!busy} onClick={() => void run("build_site")}>{busy === "build_site" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}Build site</Button>
+                    <Button size="sm" disabled={!!busy} onClick={() => void run("hero")}>{busy === "hero" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Clapperboard className="mr-2 h-4 w-4" />}Hero script</Button>
                   </CardContent>
                 </Card>
+
+
+                {selected.content && (
+                  <Card><CardHeader className="pb-2"><CardTitle className="text-base">What they sell <span className="text-xs font-normal text-muted-foreground">({selected.content.method} · {new Date(selected.content.generated_at).toLocaleString()})</span></CardTitle></CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <ul className="text-xs text-muted-foreground">{(selected.content.notes ?? []).map((n: string, i: number) => <li key={i}>{n}</li>)}</ul>
+                      {selected.content.tagline && <p className="italic">“{selected.content.tagline}”</p>}
+                      <div className="grid gap-1 sm:grid-cols-3">
+                        <div><b>Phone</b> {selected.content.phone || "—"}</div>
+                        <div><b>Address</b> {selected.content.address || "—"}</div>
+                        <div><b>Hours</b> {selected.content.hours || "—"}</div>
+                      </div>
+                      {[...(selected.content.menu_items ?? []), ...(selected.content.services ?? [])].length > 0 ? (
+                        <ul className="grid gap-x-4 sm:grid-cols-2">
+                          {[...(selected.content.menu_items ?? []), ...(selected.content.services ?? [])].map((m: any, i: number) => (
+                            <li key={i} className="flex justify-between border-b py-1"><span>{m.category ? <span className="text-muted-foreground">{m.category} · </span> : null}{m.name}</span><span className="font-medium">{m.price}</span></li>
+                          ))}
+                        </ul>
+                      ) : <p className="text-muted-foreground">No menu or services found online. Add their Instagram handle or drop a photo of the menu board.</p>}
+                      {selected.content.offers?.length > 0 && <div><b>Offers:</b> {selected.content.offers.join(" · ")}</div>}
+                      {selected.content.sources?.length > 0 && (
+                        <details><summary className="cursor-pointer text-xs text-muted-foreground">{selected.content.sources.length} sources</summary>
+                          <ul className="mt-1 space-y-0.5 text-xs">{selected.content.sources.map((s: any, i: number) => <li key={i}><a href={s.uri} target="_blank" rel="noreferrer" className="text-primary underline">{s.title || s.uri}</a></li>)}</ul>
+                        </details>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
+                <Card><CardHeader className="pb-2"><CardTitle className="text-base">Photos &amp; video</CardTitle></CardHeader>
+                  <CardContent className="space-y-3">
+                    <label
+                      onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }}
+                      onDrop={(e) => { e.preventDefault(); void addFiles(e.dataTransfer.files); }}
+                      className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 text-center text-sm text-muted-foreground hover:bg-muted"
+                    >
+                      <input type="file" multiple accept="image/*,video/*" className="hidden" onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }} />
+                      {busy === "upload" ? <Loader2 className="mb-2 h-6 w-6 animate-spin" /> : <Upload className="mb-2 h-6 w-6" />}
+                      Drop in-store photos, food, logo, menu board, videos, or click to pick
+                    </label>
+                    {(() => {
+                      const tags = new Map<string, any>((selected.asset_analysis?.items ?? []).map((it: any) => [it.url, it]));
+                      const all = [
+                        ...(selected.assets ?? []).filter((a: any) => a?.url).map((a: any) => ({ url: a.url, type: a.type, src: "uploaded" })),
+                        ...(selected.content?.images ?? []).map((a: any) => ({ url: a.url, src: a.source })),
+                      ];
+                      if (!all.length) return null;
+                      return (
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                          {all.map((a, i) => {
+                            const t = tags.get(a.url);
+                            const video = String(a.type ?? "").startsWith("video/") || /\.(mp4|mov|webm|m4v)(\?|$)/i.test(a.url);
+                            return (
+                              <div key={i} className="overflow-hidden rounded-md border text-[10px]" title={t?.description}>
+                                {video ? <video src={a.url} className="aspect-square w-full object-cover" muted /> : <img src={a.url} alt="" className="aspect-square w-full object-cover" loading="lazy" />}
+                                <div className="flex justify-between px-1 py-0.5"><span>{t ? `${t.kind} → ${t.use_for}` : a.src}</span></div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+                    <div className="flex items-center gap-3">
+                      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void run("analyze_assets")}>{busy === "analyze_assets" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}Analyze photos</Button>
+                      {selected.asset_analysis && (
+                        <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                          {(selected.asset_analysis.palette ?? []).map((c: string) => <span key={c} className="h-4 w-4 rounded-sm border" style={{ background: c }} title={c} />)}
+                          <span className="ml-1">{selected.asset_analysis.vibe}</span>
+                        </div>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {selected.hero && (
+                  <Card><CardHeader className="pb-2">
+                    <CardTitle className="flex items-center justify-between text-base">
+                      <span>Hero script — {selected.hero.title} <span className="text-xs font-normal text-muted-foreground">({selected.hero.duration_seconds}s)</span></span>
+                      <Button size="sm" variant="outline" onClick={() => printHero(selected)}><Download className="mr-2 h-4 w-4" />PDF</Button>
+                    </CardTitle>
+                  </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      <p className="font-medium">{selected.hero.logline}</p>
+                      <p className="text-muted-foreground">{selected.hero.concept}</p>
+                      <div className="flex gap-2 overflow-x-auto pb-2">
+                        {(selected.hero.beats ?? []).map((b: any, i: number) => (
+                          <div key={i} className="w-36 shrink-0 space-y-1 text-xs">
+                            <div className="flex aspect-[9/16] flex-col justify-between rounded-md bg-gradient-to-b from-zinc-800 to-zinc-950 p-2 text-white">
+                              <span className="text-[10px] text-zinc-400">{b.t_start}–{b.t_end}s</span>
+                              <span className="text-[11px] font-bold uppercase">{b.on_screen_text}</span>
+                              <span className="text-[10px] text-zinc-300">{b.frame}</span>
+                            </div>
+                            <div><b>Action</b> {b.action}</div>
+                            <div><b>Camera</b> {b.camera}</div>
+                            {b.vo && <div><b>VO</b> “{b.vo}”</div>}
+                            {b.sound && <div className="text-muted-foreground">{b.sound}</div>}
+                          </div>
+                        ))}
+                      </div>
+                      {selected.hero.director_notes && <p><b>Director notes:</b> {selected.hero.director_notes}</p>}
+                      {selected.hero.caption && <p><b>Caption:</b> {selected.hero.caption}</p>}
+                    </CardContent>
+                  </Card>
+                )}
 
                 {selected.research && (
                   <Card><CardHeader className="pb-2"><CardTitle className="text-base">Niche research</CardTitle></CardHeader>
