@@ -34,22 +34,32 @@ import {
  */
 export async function storeLevelMotionSlots(
   beat: string,
-  frameParts: unknown[],
+  frameParts: Awaited<ReturnType<typeof imagePart>>[],
 ): Promise<{ camera: StoreLevelCamera; subject: string; ambient: string; source: "gemini" | "fallback" }> {
   const apiKey = Deno.env.get("GEMINI_API_KEY");
-  if (!apiKey || !frameParts.length) return { ...MOTION_FALLBACK, source: "fallback" };
+  if (!apiKey || !frameParts.length) {
+    console.error(JSON.stringify({
+      at: "storeLevelMotionSlots", beat,
+      message: !apiKey ? "GEMINI_API_KEY missing" : "no frames to look at",
+    }));
+    return { ...MOTION_FALLBACK, source: "fallback" };
+  }
   try {
     const ai = new GoogleGenAI({ apiKey });
     const response = await ai.models.generateContent({
       model: Deno.env.get("GEMINI_ANALYSIS_MODEL")?.trim() || "gemini-3.6-flash",
-      contents: [{ role: "user", parts: [{ text: motionSlotPrompt(beat) }, ...frameParts] as never }],
+      contents: [{ role: "user", parts: [{ text: motionSlotPrompt(beat) }, ...frameParts] }],
       config: {
         responseMimeType: "application/json", temperature: 0,
         maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: "low" },
       },
     });
     return { ...parseMotionSlots(response.text ?? ""), source: "gemini" };
-  } catch {
+  } catch (error) {
+    console.error(JSON.stringify({
+      at: "storeLevelMotionSlots", beat,
+      message: error instanceof Error ? error.message : String(error),
+    }));
     return { ...MOTION_FALLBACK, source: "fallback" };
   }
 }
@@ -65,11 +75,23 @@ export async function storeLevelClipPrompt(
   beat: string,
   frameUrls: Array<string | null | undefined>,
 ): Promise<{ prompt: string; camera: StoreLevelCamera; subject: string; ambient: string; source: "gemini" | "fallback" }> {
-  let parts: unknown[] = [];
+  let parts: Awaited<ReturnType<typeof imagePart>>[] = [];
+  // resolveExecutionUrls takes PLAIN STRINGS. Passing {url} objects here (and
+  // silencing the compiler with a cast) made every frame resolve to nothing, so
+  // every clip in run 68a3022b fell back to the locked camera and the run still
+  // reported clean. Never cast this call's arguments.
+  const refs = frameUrls.filter((url): url is string => typeof url === "string" && url.length > 0);
   try {
-    const signed = (await resolveExecutionUrls(admin, frameUrls.filter(Boolean).map((url) => ({ url })) as never)) as string[];
-    parts = await Promise.all(signed.filter(Boolean).map((url) => imagePart(url)));
-  } catch {
+    const signed = await resolveExecutionUrls(admin, refs);
+    const usable = signed.filter((url): url is string => typeof url === "string" && url.length > 0);
+    if (!usable.length) throw new Error(`no frame url resolved (had ${refs.length})`);
+    parts = await Promise.all(usable.map((url) => imagePart(url)));
+  } catch (error) {
+    // Silence here is what hid the bug: a fallback must say why it fell back.
+    console.error(JSON.stringify({
+      at: "storeLevelClipPrompt", beat,
+      message: error instanceof Error ? error.message : String(error),
+    }));
     parts = [];
   }
   const slots = await storeLevelMotionSlots(beat, parts);
