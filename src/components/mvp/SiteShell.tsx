@@ -23,16 +23,17 @@ import PromoOfferBar from "@/components/mvp/PromoOfferBar";
 import PolyPromoBar from "@/components/mvp/PolyPromoBar";
 import MegaNav from "@/components/mvp/MegaNav";
 import type { FeatureKey } from "@/lib/featureRegistry";
-import { croEnabled } from "@/config/featureFlags";
 
 /**
- * ONE OFFER — the signed-out header CTA never sits next to a free promise. The
- * free first video keeps working and is reached from its own section low on the
- * homepage and at the bottom of /pricing.
+ * ONE OFFER — the signed-out header CTA leads to the one thing FUSE is built around:
+ * creating a PS2-style image. (2026-12-10 PS2-first repositioning — was "See Campaigns".)
+ * Templates stay reachable from the mega menu and the homepage body; the free first video
+ * keeps working from its own section low on the homepage and at the bottom of /pricing.
+ *
+ * A shorter label ("PS2 image") is used in the narrow mobile header so the row cannot
+ * overflow; desktop shows the full CTA.
  */
-const signedOutCta = croEnabled("croOfferDefault")
-  ? { label: "See Campaigns", to: "/app/templates" }
-  : { label: "Free first video", to: "/auth?mode=signup" };
+const signedOutCta = { label: "Create a PS2 image", labelShort: "PS2 image", to: "/app/lab/retro" };
 
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
@@ -40,14 +41,21 @@ const focusRing =
 
 type PrimaryLink = { label: string; to?: string; href?: string; end?: boolean };
 
+/*
+ * Mobile "Browse" list. Reordered 2026-12-10 to lead with the PS2 generator and its examples,
+ * then Pricing — the PS2-first hierarchy. Every previous destination is kept below; the full
+ * tool set still lives in the Tools section (signed-in) and nothing was removed.
+ */
 const PRIMARY_LINKS: PrimaryLink[] = [
+  { label: "PS2 Generator", to: "/app/lab/retro" },
+  { label: "Examples", href: "/#ps2-examples" },
+  { label: "Pricing", to: "/pricing" },
   { label: "Home", to: "/", end: true },
   { label: "Explore", to: "/app/templates" },
   { label: "MADDEN AI", to: "/maddenai" },
   { label: "New Drops", href: "/#new-today" },
   { label: "Creators", to: "/creators" },
   { label: "Community", to: "/community" },
-  { label: "Pricing", to: "/pricing" },
   { label: "Credits", to: "/credits" },
   { label: "Contact", to: "/contact" },
 ];
@@ -256,8 +264,8 @@ export default function SiteShell({ children }: { children: ReactNode }) {
                 >
                   <Link to="/auth?mode=signin">Sign in</Link>
                 </Button>
-                <Button asChild className={cn("h-9 rounded-full bg-cyan-300 px-3 text-sm font-semibold text-slate-950 hover:bg-cyan-200", focusRing)}>
-                  <Link to={signedOutCta.to}>{signedOutCta.label}</Link>
+                <Button asChild className={cn("h-9 rounded-full bg-cyan-300 px-3 text-[13px] font-semibold text-slate-950 hover:bg-cyan-200", focusRing)}>
+                  <Link to={signedOutCta.to}>{signedOutCta.labelShort}</Link>
                 </Button>
               </div>
             )}

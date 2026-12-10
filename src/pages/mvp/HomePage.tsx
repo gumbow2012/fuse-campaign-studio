@@ -42,6 +42,7 @@ import { Ps2Glyph } from "@/components/maddenai/ps2";
 import FeaturedCollabSection from "@/components/mvp/FeaturedCollabSection";
 import { VideoSpotlight } from "@/components/mvp/StudioSpotlights";
 import RetroPolySection from "@/components/mvp/RetroPolySection";
+import Ps2HomeSections from "@/components/mvp/Ps2HomeSections";
 import BrandLinkSection from "@/components/mvp/BrandLinkSection";
 
 import { track } from "@/lib/analytics/track";
@@ -725,8 +726,8 @@ export default function HomePage() {
   return (
     <SiteShell>
       <PageMeta
-        title="FUSE — Campaign Templates That Are Already Built"
-        description="Pick creative that's already working, add your brand, and FUSE rebuilds the whole campaign for you. No prompts, no creative calls."
+        title="PS2 Image Generator — Create Retro Game Art | FUSE"
+        description="Create PS2-style images from a simple scene description. Explore low-poly worlds, characters and brand visuals, then start your own with FUSE."
         path="/"
       />
       {user ? (
@@ -742,6 +743,13 @@ export default function HomePage() {
         the "pick one, upload, run" pitch for anyone who scrolls past the engine.
       */}
       <RetroPolySection />
+
+      {/*
+        PS2-first body (2026-12-10): how-it-works → curated past-project gallery → animation
+        next step → FAQ → final CTA. Everything below this stays available but reads as
+        secondary — templates, store import, MADDEN AI and creator surfaces follow.
+      */}
+      <Ps2HomeSections />
 
       {/* Paste-a-store-link import. Public on purpose — see BrandLinkSection. */}
       <BrandLinkSection />

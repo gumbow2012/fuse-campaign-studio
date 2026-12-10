@@ -3,14 +3,15 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { PS2, Ps2Glyph, ps2Button, ps2Ghost } from "@/components/maddenai/ps2";
 import { track } from "@/lib/analytics/track";
+import { cn } from "@/lib/utils";
 
 /**
- * Homepage spotlight for the low-poly engine — Retro PS2 (stills) and Poly 2.5 (clips).
+ * Homepage hero for the PS2 image generator — the one thing on FUSE nobody else sells.
  *
- * Higgsfield's home page is a stack of product spotlights, each one a claim plus a wall of
- * that product's own output. This is ours for the thing nobody else sells: you type a scene
- * and get a 2002 game frame of it. The MADDEN AI hero above uses the same PS2 kit on purpose
- * — they are the two in-house models and they should read as a pair.
+ * You type a scene and get a 2002 game frame of it. This section leads the page (Kade's call
+ * 2026-12-07) and was repositioned 2026-12-10 around the single promise: turn any idea into a
+ * PS2-style image. Animation (Poly 2.5) is a later step, in its own section further down — it
+ * does not share the headline here.
  *
  * EVERY tile below is a real output of this model, generated after the 2026-12-07 anchor-leak
  * fix and picked from the verification sweep. Do not put a hand-made mock or another model's
@@ -34,16 +35,23 @@ const SHOTS: Shot[] = [
  * The hero's prompt box.
  *
  * Kade, 2026-12-07: "an actual prompt box and it previewing typing out prompt examples."
- * Both halves matter and the second is the easy one to get wrong — a box that animates but
- * throws your text away is worse than no box, so this one submits to the real studio and
- * GenerationStudio reads `?prompt=` on mount.
+ * A box that animates but throws your text away is worse than no box, so this one submits to
+ * the real studio and GenerationStudio reads `?prompt=` on mount.
  *
- * The examples are SHOTS' own prompts, so whatever is mid-type is literally the caption of a
- * tile further down the same section. Nothing here invents a capability.
+ * `value`/`onValue` are lifted to the parent so an example tile can fill this field without
+ * starting a generation. Filling the box is NOT a paid request — the user still presses
+ * Generate, and the studio reads the prompt rather than auto-running it.
  */
-function RetroPromptBox() {
+function RetroPromptBox({
+  value,
+  onValue,
+  inputRef,
+}: {
+  value: string;
+  onValue: (v: string) => void;
+  inputRef: React.RefObject<HTMLInputElement>;
+}) {
   const navigate = useNavigate();
-  const [value, setValue] = useState("");
   const [typed, setTyped] = useState("");
   /** Any real interaction kills the animation for good — never fight the user's cursor. */
   const [live, setLive] = useState(false);
@@ -76,6 +84,14 @@ function RetroPromptBox() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  /** A filled value (e.g. from an example tile) also counts as interaction. */
+  useEffect(() => {
+    if (value && !liveRef.current) {
+      liveRef.current = true;
+      setLive(true);
+    }
+  }, [value]);
+
   const goLive = () => {
     liveRef.current = true;
     setLive(true);
@@ -84,28 +100,38 @@ function RetroPromptBox() {
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const scene = value.trim();
-    track("home_retro_prompt_submit", { surface: "retro_hero", had_text: Boolean(scene) });
-    navigate(scene ? `/app/lab/retro?prompt=${encodeURIComponent(scene)}` : "/app/lab/retro");
+    // Empty submit is not a paid request and must not look like one — focus the field and
+    // let the animated examples keep suggesting a scene, rather than navigating to an empty
+    // studio.
+    if (!scene) {
+      goLive();
+      inputRef.current?.focus();
+      return;
+    }
+    track("home_retro_prompt_submit", { surface: "retro_hero", had_text: true });
+    navigate(`/app/lab/retro?prompt=${encodeURIComponent(scene)}`);
   };
 
   return (
     <form onSubmit={submit} className="mx-auto mt-8 w-full max-w-[640px]">
-      <div className="flex items-center gap-2 rounded-2xl border border-sky-300/30 bg-black/45 p-2 shadow-[0_0_60px_-24px_rgba(77,168,255,0.9)] focus-within:border-sky-300/60">
+      <div className="flex flex-col gap-2 rounded-2xl border border-sky-300/30 bg-black/45 p-2 shadow-[0_0_60px_-24px_rgba(77,168,255,0.9)] focus-within:border-sky-300/60 sm:flex-row sm:items-center">
         <label htmlFor="retro-hero-prompt" className="sr-only">
-          Describe a scene to render as a 2002 game frame
+          Describe a scene to turn into a PS2-style image
         </label>
         <input
           id="retro-hero-prompt"
+          ref={inputRef}
           value={value}
-          onChange={(e) => { goLive(); setValue(e.target.value); }}
+          onChange={(e) => { goLive(); onValue(e.target.value); }}
           onFocus={goLive}
+          maxLength={600}
           /* Before the user touches it the animated text IS the placeholder; after, a plain one. */
-          placeholder={live ? "Describe a scene…" : `${typed}▋`}
+          placeholder={live ? "A lowrider outside a corner store at sunset…" : `${typed}▋`}
           className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[15px] text-white placeholder:text-sky-100/55 focus:outline-none"
         />
-        <button type="submit" className={ps2Button}>
+        <button type="submit" className={cn(ps2Button, "w-full shrink-0 sm:w-auto")}>
           <Ps2Glyph />
-          Generate
+          Create my PS2 image
           <ArrowRight className="h-[18px] w-[18px] transition-transform duration-200 group-hover:translate-x-[5px] motion-reduce:transition-none" />
         </button>
       </div>
@@ -114,6 +140,19 @@ function RetroPromptBox() {
 }
 
 export default function RetroPolySection() {
+  const [prompt, setPrompt] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  /** Fill the hero box from an example tile; scroll it into view; never generate. */
+  const useExample = (text: string) => {
+    setPrompt(text);
+    track("home_retro_example_used", { surface: "retro_hero", example: text.slice(0, 48) });
+    requestAnimationFrame(() => {
+      inputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      inputRef.current?.focus();
+    });
+  };
+
   return (
     <section
       className="relative isolate overflow-hidden border-y border-sky-300/15"
@@ -145,36 +184,35 @@ export default function RetroPolySection() {
         <div className="mx-auto max-w-[760px] text-center">
           <p className="flex items-center justify-center gap-2.5">
             <span className="font-display text-[11px] font-bold uppercase tracking-[0.3em] text-sky-200/80">
-              Built by FUSE
+              PS2 Image Generator
             </span>
             <span
               className="rounded-md border border-sky-300/40 bg-sky-400/10 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-[0.2em]"
               style={{ color: PS2.glow }}
             >
-              New
+              Built by FUSE
             </span>
           </p>
 
-          <h2
+          <h1
             className="crt-text mt-4 text-balance font-display font-black uppercase text-white"
             style={{ fontSize: "clamp(32px, 4.4vw, 62px)", lineHeight: 0.98, letterSpacing: "0.01em" }}
           >
-            Type anything. Get a 2002 game.
-          </h2>
+            Turn any idea into a PS2-style image.
+          </h1>
 
-          <p className="mx-auto mt-5 max-w-[58ch] text-[15px] leading-relaxed text-sky-100/75">
-            Our own low-poly engine. Describe a scene in plain words and it comes back as a
-            PlayStation 2-era frame — flat polygon facets, 128-pixel textures, baked lighting.
-            No reference photo, no 3D software, no prompt engineering. Poly 2.5 moves the same
-            frames for clips up to 30 seconds.
+          <p className="mx-auto mt-5 max-w-[52ch] text-[15px] leading-relaxed text-sky-100/75">
+            Describe a character, a place, or a whole world. FUSE turns your scene into
+            low-poly game art with that early-2000s look — no reference photo, no 3D software,
+            no prompt engineering.
           </p>
 
-          <RetroPromptBox />
+          <RetroPromptBox value={prompt} onValue={setPrompt} inputRef={inputRef} />
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-            <Link to="/app/templates" className={ps2Ghost}>
-              Browse campaigns
-            </Link>
+            <a href="#ps2-examples" className={ps2Ghost}>
+              Explore PS2 examples
+            </a>
           </div>
         </div>
 
@@ -187,15 +225,33 @@ export default function RetroPolySection() {
                   // The prompt IS the alt text: it is literally what the picture shows, and
                   // it is the point of the section.
                   alt={shot.prompt}
+                  width={900}
+                  height={1600}
                   loading="lazy"
                   decoding="async"
                   className="aspect-[9/16] w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                 />
               </div>
-              <p className="mt-2 text-[11.5px] leading-snug text-sky-100/60">&ldquo;{shot.prompt}&rdquo;</p>
+              <button
+                type="button"
+                onClick={() => useExample(shot.prompt)}
+                className={cn(
+                  "mt-2 block w-full rounded-lg px-1 py-1 text-left text-[11.5px] leading-snug text-sky-100/60 transition-colors hover:text-sky-100",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70",
+                )}
+                title="Use this prompt"
+              >
+                &ldquo;{shot.prompt}&rdquo;
+                <span className="mt-0.5 block font-display text-[9.5px] font-bold uppercase tracking-[0.18em] text-sky-300/70">
+                  Use this prompt →
+                </span>
+              </button>
             </li>
           ))}
         </ul>
+        <p className="mt-6 text-center text-[11px] text-sky-100/40">
+          Real outputs of the FUSE PS2 generator. The caption is the prompt that made each one.
+        </p>
       </div>
     </section>
   );

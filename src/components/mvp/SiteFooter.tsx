@@ -11,6 +11,8 @@ const COLUMNS: Array<{ title: string; links: Array<{ label: string; to: string }
   {
     title: "Product",
     links: [
+      { label: "PS2 Generator", to: "/app/lab/retro" },
+      { label: "Examples", to: "/#ps2-examples" },
       { label: "Templates", to: "/app/templates" },
       { label: "Brand Workspace", to: "/app/brand" },
       { label: "Pricing", to: "/pricing" },
@@ -54,16 +56,16 @@ export default function SiteFooter() {
             <span className="font-display text-base font-bold uppercase tracking-[0.32em] text-foreground">FUSE</span>
           </Link>
           <p className="max-w-[22rem] text-xs leading-5 text-muted-foreground">
-            Campaigns already built. Your brand makes them yours.
+            Your ideas. PS2-style worlds.
           </p>
           <Link
-            to="/app/templates"
+            to="/app/lab/retro"
             className={cn(
               "group inline-flex items-center gap-1.5 rounded-full border border-cyan-300/30 bg-cyan-300/[0.07] px-3.5 py-1.5 font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-100 transition-colors hover:bg-cyan-300/15 motion-reduce:transition-none",
               focusRing,
             )}
           >
-            Explore campaigns
+            Create a PS2 image
             <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
           </Link>
         </div>
