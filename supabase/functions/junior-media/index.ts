@@ -14,6 +14,7 @@
  */
 
 import { GoogleGenAI, Type } from "https://esm.sh/@google/genai@1.29.0";
+import { encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { fal } from "npm:@fal-ai/client";
 import { runImageEdit, TEXT_IMAGE_MODEL } from "../_shared/fal.ts";
 import {
@@ -339,10 +340,11 @@ function swipeBlock(swipes: any[]): string {
   if (!swipes.length) return "";
   const lines = swipes.map((s, i) => {
     const a = s.analysis ?? {};
+    const ev = { video_inspected: "video watched, note is observed", page_text: "page text read", caption_only: "caption only, video NOT inspected", notes_only: "Kade's note only" }[a.evidence as string] ?? "unverified analysis";
     const bits = [a.hook && `hook: ${a.hook}`, a.format && `format: ${a.format}`, a.why_it_works && `why: ${a.why_it_works}`].filter(Boolean).join("; ");
-    return `REF ${i + 1} [${s.platform ?? "?"}] ${s.title ?? s.url}${s.note ? ` — Kade's note: ${s.note}` : ""}${bits ? ` (${bits})` : ""}`;
+    return `REF ${i + 1} [${s.platform ?? "?"}] [evidence: ${ev}] ${s.title ?? s.url}${s.note ? `. Kade's note (observed): ${s.note}` : ""}${bits ? ` (analysis: ${bits})` : ""}`;
   });
-  return `\nWINNING REFERENCES to match the energy of (these are content Kade has hand-picked as proven winners — mirror their hooks, formats and pacing, do not copy them literally):\n${lines.join("\n")}\n`;
+  return `\nWINNING REFERENCES Kade hand-picked. Trust Kade's notes and anything marked page text read; treat "caption only" / "unverified" analysis as a guess, never as a fact about what the video shows. Mirror hooks, formats and pacing; do not copy:\n${lines.join("\n")}\n`;
 }
 
 // ---------- prompts ----------
@@ -523,6 +525,8 @@ function slugify(s: string): string {
 // ---------- brand content: site crawl + Instagram + grounded web research ----------
 const ASSET_BUCKET = "fuse-assets"; // PRIVATE bucket: hand out long-lived signed URLs, never public URLs
 const SIGNED_TTL = 60 * 60 * 24 * 365 * 5; // 5 years
+// Browsers (and image models) can't use HEIC/HEIF; the admin converts on upload, older rows may still have them.
+const WEB_IMAGE = (a: any) => /^image\/(jpe?g|png|webp|gif|avif)$/i.test(String(a?.type ?? "")) || (!a?.type && !/\.(heic|heif)(\?|$)/i.test(String(a?.url ?? "")));
 
 async function signedAssetUrl(admin: ReturnType<typeof createAdminClient>, path: string): Promise<string | null> {
   const { data } = await admin.storage.from(ASSET_BUCKET).createSignedUrl(path, SIGNED_TTL);
@@ -623,6 +627,83 @@ async function scrapeInstagram(handle: string): Promise<{ posts: { image: string
   }
 }
 
+// ---------- Instagram inspiration: hashtag search -> top reels -> Gemini actually watches them ----------
+const NICHE_TAGS: Record<string, string[]> = {
+  "taco truck / pop-up": ["tacotruck", "taqueria"],
+  restaurant: ["restaurantmarketing", "foodreels"],
+  "mexican grocery": ["carniceria", "mercado"],
+  "tire shop": ["tireshop", "tires"],
+  welding: ["welding", "welder"],
+  electrician: ["electrician", "electricalwork"],
+  plumber: ["plumber", "plumbing"],
+  flooring: ["flooring", "floorinstall"],
+  roofing: ["roofing", "roofer"],
+  cemetery: ["headstones", "memorials"],
+};
+
+function nicheTags(niche: string | null): string[] {
+  const n = (niche ?? "").toLowerCase().trim();
+  return NICHE_TAGS[n] ?? (n ? [n.replace(/[^a-z0-9]/g, "")].filter(Boolean) : []);
+}
+
+const REEL_WATCH_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    what_happens: { type: Type.STRING },
+    hook_first_2s: { type: Type.STRING },
+    on_screen_text: { type: Type.STRING },
+    format: { type: Type.STRING },
+    why_it_works: { type: Type.STRING },
+    how_to_adapt: { type: Type.STRING },
+    usefulness: { type: Type.INTEGER },
+  },
+  required: ["what_happens", "hook_first_2s", "on_screen_text", "format", "why_it_works", "how_to_adapt", "usefulness"],
+};
+
+async function fetchHashtagReels(tags: string[], perTag = 20): Promise<{ reels: any[]; note: string }> {
+  const token = Deno.env.get("APIFY_TOKEN")?.trim();
+  if (!token) return { reels: [], note: "Instagram search isn't configured (APIFY_TOKEN)." };
+  try {
+    const res = await fetch(
+      `https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=75`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ directUrls: tags.map((t) => `https://www.instagram.com/explore/tags/${encodeURIComponent(t)}/`), resultsType: "posts", resultsLimit: perTag, addParentData: false }),
+      },
+    );
+    if (!res.ok) return { reels: [], note: `Instagram search failed (${res.status}).` };
+    const items = (await res.json().catch(() => [])) as any[];
+    const seen = new Set<string>();
+    const reels = items
+      .filter((i) => typeof i?.videoUrl === "string" && i.url && !seen.has(i.url) && seen.add(i.url))
+      .map((i) => ({
+        url: String(i.url), video: String(i.videoUrl), thumb: i.displayUrl ?? null, owner: i.ownerUsername ?? "",
+        caption: String(i.caption ?? "").slice(0, 400), views: Number(i.videoPlayCount ?? i.videoViewCount ?? 0),
+        likes: Number(i.likesCount ?? 0), seconds: Number(i.videoDuration ?? 0),
+      }))
+      .sort((a, b) => (b.views || b.likes * 30) - (a.views || a.likes * 30));
+    return { reels, note: `Searched #${tags.join(" #")}: ${items.length} posts, ${reels.length} reels.` };
+  } catch (e) {
+    return { reels: [], note: `Instagram search error (${errorMessage(e)}).` };
+  }
+}
+
+async function watchReel(reel: any, niche: string | null): Promise<Record<string, any> | null> {
+  const res = await fetch(reel.video).catch(() => null);
+  if (!res?.ok) return null;
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.byteLength > 15 * 1024 * 1024) return null; // inline video limit + worker memory
+  return await askGeminiJson({
+    prompt: `Watch this Instagram reel (from @${reel.owner}, ${reel.views || "?"} views, ${reel.likes} likes). We make short videos for local businesses (${niche ?? "local business"}).
+Describe ONLY what you actually see and hear. what_happens: shot by shot with rough timestamps. hook_first_2s: exactly what the viewer sees/hears first. on_screen_text: the text that appears, verbatim. format: one short label. why_it_works: one sentence. how_to_adapt: how a small local ${niche ?? "business"} could shoot its own version with a phone. usefulness: 1-10 for that purpose (low if it's a big brand, a meme unrelated to the business, or not about the product).
+Caption: ${reel.caption}`,
+    schema: REEL_WATCH_SCHEMA,
+    images: [{ mimeType: "video/mp4", data: encodeBase64(buf) }],
+    temperature: 0.3,
+  }).catch(() => null);
+}
+
 // Copy images into the public bucket so the site never hotlinks expiring CDN URLs.
 async function copyImages(
   admin: ReturnType<typeof createAdminClient>,
@@ -702,9 +783,11 @@ async function researchBusinessOnline(
 ): Promise<{ data: any; sources: { title: string; uri: string }[]; queries?: string[]; error?: string } | null> {
   const prompt = `Find the real business "${brand.name}"${brand.location ? ` in ${brand.location}` : ""}${brand.handle ? ` (Instagram ${brand.handle})` : ""}${brand.niche ? `, a ${brand.niche}` : ""}${brand.website ? ` (website ${brand.website})` : ""}.
 Search the web: Google Maps, Yelp, DoorDash / Uber Eats / Grubhub, Facebook, Toast / Square / Clover menus, directories, review sites.
+IDENTITY CHECK: many businesses share similar names. Only use a page if it is clearly THIS business: same city${brand.location ? ` (${brand.location})` : ""} AND a matching street address or phone number. Ignore similarly named places in other cities/states, area-code or phone-directory pages, and anything you cannot tie to this exact location. Put every page you actually used in used_sources, and every page you looked at but rejected in rejected_sources with a short reason.
+For each fact give the URL that states it in field_sources (empty if unknown). Do not combine facts from different businesses.
 ${CONTENT_RULES}
 Return ONLY a JSON object, no prose:
-{"tagline":"","phone":"","address":"","hours":"","menu_items":[{"name":"","price":"","description":"","category":""}],"services":[{"name":"","price":"","description":""}],"offers":[""]}`;
+{"tagline":"","phone":"","address":"","hours":"","menu_items":[{"name":"","price":"","description":"","category":""}],"services":[{"name":"","price":"","description":""}],"offers":[""],"field_sources":{"phone":"","address":"","hours":"","menu":"","offers":""},"used_sources":[""],"rejected_sources":[{"url":"","reason":""}]}`;
   // 1) Claude web search when ANTHROPIC_API_KEY is set (cites real pages).
   let claudeNote = "";
   try {
@@ -835,10 +918,15 @@ function brandFacts(brand: any): string {
   const a = brand.asset_analysis ?? {};
   const items = [...(c.menu_items ?? []), ...(c.services ?? [])].slice(0, 25)
     .map((i: any) => `${i.name}${i.price ? ` (${i.price})` : ""}${i.description ? ` — ${i.description}` : ""}`);
+  const fs = c.field_sources ?? {};
+  const src = (k: string) => (fs[k] ? ` [source: ${fs[k]}]` : c.method === "site" ? " [source: their website]" : " [UNCONFIRMED: do not state as fact]");
   return [
-    items.length ? `REAL MENU / SERVICES (use these exact names, never invent): ${items.join("; ")}` : "",
-    c.offers?.length ? `CURRENT OFFERS: ${c.offers.join("; ")}` : "",
-    c.hours ? `HOURS: ${c.hours}` : "",
+    "BUSINESS FACTS (the single source of truth for every output; never contradict, never add to them):",
+    c.address ? `ADDRESS: ${c.address}${src("address")}` : "ADDRESS: unknown",
+    c.phone ? `PHONE: ${c.phone}${src("phone")}` : "PHONE: unknown",
+    c.hours ? `HOURS: ${c.hours}${src("hours")}` : "HOURS: unknown, do not state hours",
+    items.length ? `MENU / SERVICES (use these exact names, never invent)${src("menu")}: ${items.join("; ")}` : "MENU: unknown, do not name dishes beyond what the business shows on film",
+    c.offers?.length ? `CURRENT OFFERS${src("offers")}: ${c.offers.join("; ")}` : "OFFERS: none known, do not invent one",
     a.vibe ? `VISUAL VIBE (from their real photos): ${a.vibe}` : "",
     a.palette?.length ? `BRAND PALETTE: ${a.palette.join(", ")}` : "",
   ].filter(Boolean).join("\n");
@@ -884,7 +972,7 @@ async function handle(action: string, payload: any, admin: ReturnType<typeof cre
       const { ads, note } = await fetchAdLibrary(brand.niche ?? payload.niche ?? "local business", brand.location);
       const swipes = await getSwipes(admin, brand.niche ?? null);
       const fp = await fetchForeplay(brand.niche, payload.query ?? String(brand.niche ?? "").split(/[\/,(]/)[0].trim());
-      const report = await askGeminiJson({ prompt: researchPrompt(brand.niche ?? "local business", brand.location, ads, swipes) + foreplayBlock(fp.ads), schema: RESEARCH_SCHEMA, temperature: 0.5 });
+      const report = await askGeminiJson({ prompt: researchPrompt(brand.niche ?? "local business", brand.location, ads, swipes) + foreplayBlock(fp.ads) + `\n${brandFacts(brand)}\nDo not restate or second-guess these business facts; the report is about the niche.`, schema: RESEARCH_SCHEMA, temperature: 0.5 });
       const research = { ...report, source_note: `${note} ${fp.note}`, ads_sampled: ads.length, foreplay_ads: fp.ads, references_used: swipes.map((s) => ({ url: s.url, platform: s.platform, title: s.title, note: s.note })), generated_at: new Date().toISOString() };
       await admin.from("junior_brands").update({ research }).eq("id", brand.id);
       return { research };
@@ -932,7 +1020,7 @@ Score it 0-100. List what's bad, what's missing, the CRO issues, quick wins, and
         .map((i: any) => ({ url: i.url, kind: i.kind, use_for: i.use_for, shows: i.description }));
       const known = new Set(analyzed.map((i: any) => i.url));
       const rest = [
-        ...(Array.isArray(brand.assets) ? brand.assets : []).filter((x: any) => x?.url && !String(x.type ?? "").startsWith("video/")).map((x: any) => x.url),
+        ...(Array.isArray(brand.assets) ? brand.assets : []).filter((x: any) => x?.url && WEB_IMAGE(x)).map((x: any) => x.url),
         ...(c.images ?? []).map((x: any) => x.url),
       ].filter((u: string) => !known.has(u)).map((url: string) => ({ url }));
       const photos = [...analyzed, ...rest].slice(0, 14);
@@ -1003,11 +1091,19 @@ DETECTED BRAND COLORS: ${JSON.stringify(a.palette?.length ? a.palette : brand.au
       let sources: { title: string; uri: string }[] = site.pages.map((uri) => ({ title: "website", uri }));
       if (handle && ig.posts.length) sources.push({ title: "instagram", uri: `https://www.instagram.com/${handle}/` });
       let method = sourceText.trim().length > 200 ? "site" : "none";
+      let fieldSources: Record<string, string> = {};
+      let rejected: any[] = [];
       if ((extracted.menu_items?.length ?? 0) + (extracted.services?.length ?? 0) < 3) {
         const found = await researchBusinessOnline(brand);
         if (found?.data) {
           extracted = mergeContent(extracted, found.data);
-          sources = [...sources, ...found.sources.filter((s) => /^https?:\/\//.test(s.uri))];
+          fieldSources = found.data.field_sources ?? {};
+          rejected = Array.isArray(found.data.rejected_sources) ? found.data.rejected_sources.filter((r: any) => r?.url) : [];
+          // Keep only pages the model says it actually used (identity-matched); fall back to all cited.
+          const used = new Set((found.data.used_sources ?? []).filter((u: any) => typeof u === "string" && u));
+          const cited = found.sources.filter((s) => /^https?:\/\//.test(s.uri));
+          sources = [...sources, ...(used.size ? cited.filter((s) => used.has(s.uri)) : cited)];
+          for (const u of used) if (/^https?:\/\//.test(u as string) && !sources.some((s) => s.uri === u)) sources.push({ title: "used", uri: u as string });
           method = method === "site" ? "site+research" : "research";
           notes.push(`Searched the web (${(found.queries ?? []).join(" | ") || "query"}) — ${found.sources.length} source(s); verify items before publishing.`);
         } else {
@@ -1024,9 +1120,17 @@ DETECTED BRAND COLORS: ${JSON.stringify(a.palette?.length ? a.palette : brand.au
         ...mergeContent(extracted, {}), images,
         instagram: ig.posts.slice(0, 12).map((p) => ({ url: p.url, caption: p.caption })),
         sources, method, notes, generated_at: new Date().toISOString(),
+        field_sources: fieldSources, rejected_sources: rejected.slice(0, 20),
       };
       await admin.from("junior_brands").update({ content }).eq("id", brand.id);
       return { content };
+    }
+    case "remove_asset": {
+      const { data: brand, error } = await admin.from("junior_brands").select("assets").eq("id", payload.id).single();
+      if (error) throw new Error(error.message);
+      const assets = (Array.isArray(brand.assets) ? brand.assets : []).filter((_: any, i: number) => i !== Number(payload.index));
+      await admin.from("junior_brands").update({ assets }).eq("id", payload.id);
+      return { assets };
     }
     case "add_assets": {
       // Files are uploaded browser-side to the public fuse-assets bucket; we just attach them.
@@ -1036,7 +1140,8 @@ DETECTED BRAND COLORS: ${JSON.stringify(a.palette?.length ? a.palette : brand.au
       for (const a of incoming) a.url = await fixAssetUrl(admin, a.url);
       const { data: brand, error } = await admin.from("junior_brands").select("assets").eq("id", payload.id).single();
       if (error) throw new Error(error.message);
-      const assets = [...(Array.isArray(brand.assets) ? brand.assets : []), ...incoming];
+      const prev = Array.isArray(brand.assets) ? brand.assets : [];
+      const assets = [...prev, ...incoming.filter((a: any) => !prev.some((p: any) => p.name && p.name === a.name))];
       const { error: upErr } = await admin.from("junior_brands").update({ assets }).eq("id", payload.id);
       if (upErr) throw new Error(upErr.message);
       return { assets };
@@ -1159,7 +1264,8 @@ Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), a
       if (todo.length > MAX) throw new Error(`${todo.length} frames is over the ${MAX}-frame cap.`);
       // Brand's own photos as references so food / truck / storefront look like theirs.
       const tagged = (brand.asset_analysis?.items ?? []).filter((i: any) => i.url && ["food", "product", "storefront", "interior", "work_sample", "people"].includes(i.kind) && i.use_for !== "skip");
-      const refs = [...tagged.map((i: any) => i.url), ...(brand.content?.images ?? []).map((i: any) => i.url)].slice(0, 3);
+      const heicUrls = new Set((brand.assets ?? []).filter((x: any) => !WEB_IMAGE(x)).map((x: any) => x.url));
+      const refs = [...tagged.map((i: any) => i.url), ...(brand.content?.images ?? []).map((i: any) => i.url)].filter((u: string) => !heicUrls.has(u)).slice(0, 3);
       const style = `Vertical 9:16 storyboard frame for a short-form video about ${brand.name}${brand.niche ? `, a ${brand.niche}` : ""}${brand.location ? ` in ${brand.location}` : ""}. Photorealistic, shot on a phone or small cinema camera, natural practical light, real people and real places, slightly imperfect like real footage. No text, no captions, no logos, no watermarks, no split screens.`;
       let made = 0;
       const failures: string[] = [];
@@ -1184,6 +1290,45 @@ Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), a
       await admin.from("junior_brands").update(target === "hero" ? { hero: doc } : { scripts: doc }).eq("id", brand.id);
       return { target, frames: made, failed: failures.length, errors: failures.slice(0, 3), est_usd: +(made * 0.15).toFixed(2), with_refs: refs.length };
     }
+    case "ig_inspo": {
+      // Search Instagram hashtags, take the most-viewed reels, have Gemini watch them, save the useful ones to the swipe file.
+      const { data: brand, error } = await admin.from("junior_brands").select("id,niche").eq("id", payload.id).single();
+      if (error) throw new Error(error.message);
+      const tags = (Array.isArray(payload.hashtags) && payload.hashtags.length ? payload.hashtags : nicheTags(brand.niche))
+        .map((t: string) => String(t).replace(/^#/, "").trim().toLowerCase()).filter(Boolean).slice(0, 3);
+      if (!tags.length) throw new Error("No hashtags for this niche; pass some.");
+      const { reels, note } = await fetchHashtagReels(tags);
+      const { data: existing } = await admin.from("junior_swipe").select("url");
+      const known = new Set((existing ?? []).map((r: any) => r.url));
+      const queue = reels.filter((r) => !known.has(r.url) && (!r.seconds || r.seconds <= 90)).slice(0, Math.min(Number(payload.limit) || 10, 10));
+      const { data: full } = await admin.from("junior_brands").select("research").eq("id", brand.id).single();
+      await admin.from("junior_brands").update({ research: { ...(full?.research ?? {}), ig_queue: queue, ig_tags: tags, ig_note: note } }).eq("id", brand.id);
+      return { note, tags, considered: reels.length, queued: queue.length };
+    }
+    case "ig_watch": {
+      // Watch the next few queued reels (memory-bounded: 3 videos per call). Call until remaining = 0.
+      const { data: brand, error } = await admin.from("junior_brands").select("id,niche,research").eq("id", payload.id).single();
+      if (error) throw new Error(error.message);
+      const queue: any[] = brand.research?.ig_queue ?? [];
+      const tags: string[] = brand.research?.ig_tags ?? [];
+      const batch = queue.slice(0, 3);
+      const watched = await Promise.all(batch.map(async (r) => ({ r, a: await watchReel(r, brand.niche).catch(() => null) })));
+      const saved: any[] = [];
+      for (const { r, a } of watched) {
+        if (!a || Number(a.usefulness) < 5) continue;
+        const row = {
+          url: r.url, platform: "instagram", niche: brand.niche ?? null,
+          title: `@${r.owner}${r.views ? ` · ${r.views.toLocaleString()} views` : ""}`, thumb: r.thumb,
+          note: `AUTO (video watched by Gemini, #${tags.join(" #")}): ${a.what_happens}`,
+          analysis: { hook: a.hook_first_2s, format: a.format, why_it_works: a.why_it_works, on_screen_text: a.on_screen_text, how_to_adapt: a.how_to_adapt, usefulness: a.usefulness, views: r.views, likes: r.likes, evidence: "video_inspected", source: "ig_hashtag" },
+        };
+        const { data } = await admin.from("junior_swipe").insert(row).select().single();
+        if (data) saved.push({ url: r.url, title: row.title, format: a.format, hook: a.hook_first_2s, usefulness: a.usefulness });
+      }
+      const remaining = queue.slice(batch.length);
+      await admin.from("junior_brands").update({ research: { ...brand.research, ig_queue: remaining } }).eq("id", brand.id);
+      return { watched: watched.filter((w) => w.a).length, skipped: watched.filter((w) => !w.a || Number(w.a.usefulness) < 5).length, saved, remaining: remaining.length };
+    }
     case "list_swipe": {
       const { data, error } = await admin.from("junior_swipe").select("*").order("created_at", { ascending: false });
       if (error) throw new Error(error.message);
@@ -1194,6 +1339,11 @@ Then: cast, props, locations, director_notes (how to shoot it well, pitfalls), a
       if (!/^https?:\/\//i.test(url)) throw new Error("A full http(s) URL is required.");
       const platform = platformFromUrl(url);
       const meta = await fetchPageMeta(url);
+      // We never watch social video here: label what the analysis is actually based on.
+      const isVideoPlatform = /instagram|tiktok|youtube|facebook/i.test(platform ?? "");
+      const hasText = String(meta.text ?? "").trim().length > 80;
+      // "video_inspected" only when the caller actually watched it (e.g. frames checked in a browser).
+      const evidence = payload.evidence === "video_inspected" ? "video_inspected" : !hasText ? "notes_only" : isVideoPlatform ? "caption_only" : "page_text";
       // Analyze the reference: scrapeable page text if we got it, else Kade's note.
       let analysis: Record<string, unknown> | null = null;
       try {
@@ -1203,14 +1353,16 @@ Analyze this hand-picked WINNING piece of short-form content so it can guide fut
 URL: ${url} (${platform})
 Kade's note on why he likes it: ${payload.note ?? "(none)"}
 Page title: ${meta.title ?? "?"}
-Scraped text (may be empty for social video — lean on the note then): """${meta.text}"""`,
+Scraped text (may be empty for social video, lean on the note then): """${meta.text}"""
+EVIDENCE: ${evidence === "video_inspected" ? "the video was watched; Kade's note describes what it actually shows, trust it over the caption" : evidence === "notes_only" ? "only Kade's note is available" : evidence === "caption_only" ? "only the caption/page text; you CANNOT see the video" : "page text"}. Never describe visuals, shots or an opening you cannot see. Prefix any inferred field with "(inferred)".`,
           schema: SWIPE_ANALYSIS_SCHEMA,
           temperature: 0.4,
         });
       } catch { /* analysis is best-effort */ }
       const row = {
         url, platform, niche: payload.niche?.trim() || null,
-        note: payload.note?.trim() || null, title: meta.title ?? null, thumb: meta.thumb ?? null, analysis,
+        note: payload.note?.trim() || null, title: meta.title ?? null, thumb: meta.thumb ?? null,
+        analysis: analysis ? { ...analysis, evidence } : { evidence },
       };
       const { data, error } = await admin.from("junior_swipe").insert(row).select().single();
       if (error) throw new Error(error.message);
