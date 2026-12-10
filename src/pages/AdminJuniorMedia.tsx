@@ -28,6 +28,43 @@ const EMPTY = { name:"", handle:"", niche:"", location:"", website:"", package:"
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
 // Print-styled hero script -> browser "Save as PDF". No PDF dependency.
+const PRINT_CSS = `body{font:12px/1.45 -apple-system,Helvetica,sans-serif;color:#111;margin:32px}
+    h1{font-size:22px;margin:0}h2{font-size:13px;font-weight:400;color:#555;margin:4px 0 16px}h3{font-size:13px;margin:18px 0 6px}
+    table{width:100%;border-collapse:collapse}td{border-top:1px solid #ddd;padding:8px;vertical-align:top}
+    td.t{width:56px;font-weight:700;white-space:nowrap}
+    .frame{width:110px;aspect-ratio:9/16;background:linear-gradient(160deg,#27272a,#09090b);color:#fff;border-radius:6px;padding:6px;font-size:8px;font-weight:800;display:flex;flex-direction:column;justify-content:space-between}
+    .frame span{font-weight:400;font-size:7.5px;color:#d4d4d8}tr{break-inside:avoid}
+    .video{break-before:page}.video:first-of-type{break-before:auto}.box{background:#f4f4f5;border-radius:6px;padding:8px;margin:8px 0}`;
+
+function openPrint(title: string, body: string) {
+  const w = window.open("", "_blank");
+  if (!w) return;
+  w.document.write(`<!DOCTYPE html><html><head><title>${esc(title)}</title><style>${PRINT_CSS}</style></head><body>${body}</body></html>`);
+  w.document.close();
+  w.onload = () => w.print();
+  setTimeout(() => w.print(), 600);
+}
+
+// The 3-video package as a shoot pack: hook, owner lines, shots with frames, b-roll checklist.
+function printScripts(brand: Brand) {
+  const vids = brand.scripts?.videos ?? [];
+  if (!vids.length) return;
+  const frame = (s: any) => s.image
+    ? `<img src="${esc(s.image)}" style="width:110px;aspect-ratio:9/16;object-fit:cover;border-radius:6px;display:block">`
+    : `<div class="frame">${esc(s.on_screen_text ? String(s.on_screen_text).toUpperCase() : "")}<span>${esc(s.frame)}</span></div>`;
+  const body = vids.map((v: any, i: number) => `<section class="video">
+    <h1>${i + 1}. ${esc(v.title)}</h1><h2>${esc(brand.name)} · ${esc(v.type)} · filmed on iPhone</h2>
+    ${v.hook ? `<div class="box"><b>Hook (first 2s):</b> ${esc(v.hook)}</div>` : ""}
+    <p style="white-space:pre-wrap">${esc(v.general)}</p>
+    ${v.client ? `<div class="box"><b>Owner says:</b> ${esc(v.client)}</div>` : ""}
+    <table>${(v.shots ?? []).map((s: any) => `<tr><td class="t">${esc(s.time)}</td><td>${frame(s)}</td>
+      <td><b>${esc(s.shot)}</b><br>${esc(s.frame)}${s.on_screen_text ? `<br><b>Text</b> ${esc(s.on_screen_text)}` : ""}${s.audio ? `<br><b>Audio</b> ${esc(s.audio)}` : ""}${s.notes ? `<br><b>Notes</b> ${esc(s.notes)}` : ""}</td></tr>`).join("")}</table>
+    ${v.b_roll?.length ? `<h3>B-roll checklist</h3><ul>${v.b_roll.map((x: string) => `<li>☐ ${esc(x)}</li>`).join("")}</ul>` : ""}
+    ${v.caption ? `<h3>Caption</h3><p>${esc(v.caption)}</p>` : ""}
+  </section>`).join("");
+  openPrint(`${brand.name} — 3 scripts`, body);
+}
+
 function printHero(brand: Brand) {
   const h = brand.hero;
   const w = window.open("", "_blank");
@@ -50,6 +87,10 @@ function printHero(brand: Brand) {
     <table>${beats}</table>
     ${list("Cast", h.cast)}${list("Props", h.props)}${list("Locations", h.locations)}
     ${h.director_notes ? `<h3>Director notes</h3><p>${esc(h.director_notes)}</p>` : ""}
+    ${h.production ? `<h3>Effort: ${esc(h.production.effort)} · shoot ${esc(h.production.shoot_time)} · edit ${esc(h.production.edit_time)}</h3>` : ""}
+    ${list("Needs arranging", h.production?.needs)}${list("Risks", h.production?.risks)}
+    ${h.simple_version ? `<h3>Simple version (one visit)</h3><p>${esc(h.simple_version.summary)}</p><ol>${(h.simple_version.shots ?? []).map((x: string) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+    ${list("B-roll to grab (iPhone)", h.b_roll)}
     ${h.caption ? `<h3>Caption</h3><p>${esc(h.caption)}</p>` : ""}
     ${h.references_used?.length ? `<h3>References</h3><ul>${h.references_used.map((r: any) => `<li>${esc(r.title || r.url)} — ${esc(r.url)}</li>`).join("")}</ul>` : ""}
   </body></html>`);
@@ -455,7 +496,7 @@ export default function AdminJuniorMedia() {
                 )}
 
                 {selected.scripts?.videos?.length > 0 && (
-                  <Card><CardHeader className="pb-2"><CardTitle className="text-base">Scripts &amp; storyboard ({selected.scripts.videos.length} videos)</CardTitle></CardHeader>
+                  <Card><CardHeader className="pb-2"><CardTitle className="flex items-center justify-between text-base"><span>Scripts &amp; storyboard ({selected.scripts.videos.length} videos)</span><Button size="sm" variant="outline" onClick={() => printScripts(selected)}><Download className="mr-2 h-4 w-4" />PDF</Button></CardTitle></CardHeader>
                     <CardContent className="space-y-4">
                       {selected.stale?.scripts && <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs"><b>Needs update:</b> {selected.stale.scripts.join("; ")}. Built {new Date(selected.scripts.generated_at).toLocaleString()}.</div>}
                       {Array.isArray(selected.scripts.references_used) && selected.scripts.references_used.length > 0 && (
