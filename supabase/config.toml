@@ -41,6 +41,13 @@ verify_jwt = false
 [functions.retro-engine]
 verify_jwt = false
 
+# Public homepage free PS2 image (2026-12-10). verify_jwt=false on purpose: a logged-out
+# visitor generates one free still with no account. Unlike retro-engine it has NO seed-code
+# gate — it is the public front door, and its abuse control is the per-visitor + per-IP quota
+# in free_image_grants, not auth.
+[functions.retro-free-image]
+verify_jwt = false
+
 # Audited 2026-12-06 by probing all 111 deployed functions unauthenticated and classifying by
 # response BODY, not status code — a 401 can come from the gateway or from the function's own
 # auth check, and sixteen functions here return their own 401 while the gateway passes them

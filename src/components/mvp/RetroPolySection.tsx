@@ -1,23 +1,24 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight, Loader2 } from "lucide-react";
 import { PS2, Ps2Glyph, ps2Button, ps2Ghost } from "@/components/maddenai/ps2";
 import { track } from "@/lib/analytics/track";
 import { cn } from "@/lib/utils";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 
 /**
  * Homepage hero for the PS2 image generator — the one thing on FUSE nobody else sells.
  *
- * You type a scene and get a 2002 game frame of it. This section leads the page (Kade's call
- * 2026-12-07) and was repositioned 2026-12-10 around the single promise: turn any idea into a
- * PS2-style image. Animation (Poly 2.5) is a later step, in its own section further down — it
- * does not share the headline here.
+ * You type a scene and get a PS2 still right here, no account, no studio hop (Kade's call
+ * 2026-12-10: the homepage box IS the generator). The first image is free for any visitor;
+ * past that the gate sends them to sign up / keep creating. Generation runs through the
+ * capped `retro-free-image` function — one free per visitor token + a per-IP daily backstop,
+ * so the public endpoint can't be drained. Animation (Poly 2.5) is a later step, downstream.
  *
- * EVERY tile below is a real output of this model, generated after the 2026-12-07 anchor-leak
- * fix and picked from the verification sweep. Do not put a hand-made mock or another model's
- * frame in this grid: the whole section is a claim about what the model does, and one faked
- * tile makes it a lie. Replace a tile only with another real frame and keep its prompt
- * accurate — the caption is what the user typed.
+ * EVERY example tile below is a real output of this model from the verification sweep. Do not
+ * put a hand-made mock or another model's frame in this grid: the section is a claim about
+ * what the model does, and one faked tile makes it a lie.
  */
 
 type Shot = { src: string; prompt: string };
@@ -31,36 +32,48 @@ const SHOTS: Shot[] = [
   { src: "/retro-showcase/motel-pool.webp", prompt: "a motel pool" },
 ];
 
-/**
- * The hero's prompt box.
- *
- * Kade, 2026-12-07: "an actual prompt box and it previewing typing out prompt examples."
- * A box that animates but throws your text away is worse than no box, so this one submits to
- * the real studio and GenerationStudio reads `?prompt=` on mount.
- *
- * `value`/`onValue` are lifted to the parent so an example tile can fill this field without
- * starting a generation. Filling the box is NOT a paid request — the user still presses
- * Generate, and the studio reads the prompt rather than auto-running it.
- */
+type GenState =
+  | { status: "idle" }
+  | { status: "loading"; prompt: string }
+  | { status: "done"; prompt: string; url: string }
+  | { status: "gated"; prompt: string }
+  | { status: "error"; prompt: string; message: string };
+
+/** One stable per-browser id so "one free image per visitor" survives reloads. */
+function useVisitorToken() {
+  return useMemo(() => {
+    try {
+      let t = window.localStorage.getItem("fuse_free_ps2_token");
+      if (!t) {
+        t = crypto.randomUUID();
+        window.localStorage.setItem("fuse_free_ps2_token", t);
+      }
+      return t;
+    } catch {
+      return crypto.randomUUID();
+    }
+  }, []);
+}
+
 function RetroPromptBox({
   value,
   onValue,
   inputRef,
+  onGenerate,
+  busy,
 }: {
   value: string;
   onValue: (v: string) => void;
   inputRef: React.RefObject<HTMLInputElement>;
+  onGenerate: (scene: string) => void;
+  busy: boolean;
 }) {
-  const navigate = useNavigate();
   const [typed, setTyped] = useState("");
-  /** Any real interaction kills the animation for good — never fight the user's cursor. */
   const [live, setLive] = useState(false);
   const liveRef = useRef(false);
 
   useEffect(() => {
     if (liveRef.current) return;
-    // A placeholder that types itself is decoration. Honour the OS setting and show one
-    // complete example instead of animating.
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (reduced) {
       setTyped(SHOTS[0].prompt);
@@ -84,7 +97,6 @@ function RetroPromptBox({
     return () => window.clearTimeout(timer);
   }, []);
 
-  /** A filled value (e.g. from an example tile) also counts as interaction. */
   useEffect(() => {
     if (value && !liveRef.current) {
       liveRef.current = true;
@@ -100,16 +112,12 @@ function RetroPromptBox({
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const scene = value.trim();
-    // Empty submit is not a paid request and must not look like one — focus the field and
-    // let the animated examples keep suggesting a scene, rather than navigating to an empty
-    // studio.
     if (!scene) {
       goLive();
       inputRef.current?.focus();
       return;
     }
-    track("home_retro_prompt_submit", { surface: "retro_hero", had_text: true });
-    navigate(`/app/lab/retro?prompt=${encodeURIComponent(scene)}`);
+    onGenerate(scene);
   };
 
   return (
@@ -125,25 +133,96 @@ function RetroPromptBox({
           onChange={(e) => { goLive(); onValue(e.target.value); }}
           onFocus={goLive}
           maxLength={600}
-          /* Before the user touches it the animated text IS the placeholder; after, a plain one. */
+          disabled={busy}
           placeholder={live ? "A lowrider outside a corner store at sunset…" : `${typed}▋`}
-          className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[15px] text-white placeholder:text-sky-100/55 focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[15px] text-white placeholder:text-sky-100/55 focus:outline-none disabled:opacity-60"
         />
-        <button type="submit" className={cn(ps2Button, "w-full shrink-0 sm:w-auto")}>
-          <Ps2Glyph />
-          Create my PS2 image
-          <ArrowRight className="h-[18px] w-[18px] transition-transform duration-200 group-hover:translate-x-[5px] motion-reduce:transition-none" />
+        <button type="submit" disabled={busy} className={cn(ps2Button, "w-full shrink-0 sm:w-auto")}>
+          {busy ? (
+            <>
+              <Loader2 className="h-[18px] w-[18px] animate-spin" />
+              Rendering…
+            </>
+          ) : (
+            <>
+              <Ps2Glyph />
+              Create my PS2 image
+              <ArrowRight className="h-[18px] w-[18px] transition-transform duration-200 group-hover:translate-x-[5px] motion-reduce:transition-none" />
+            </>
+          )}
         </button>
       </div>
     </form>
   );
 }
 
+/** The generated still + what to do next, shown under the prompt box. */
+function ResultPanel({ gen, onRetry }: { gen: GenState; onRetry: () => void }) {
+  const { user } = useAuth();
+  if (gen.status === "idle") return null;
+
+  const prompt = "prompt" in gen ? gen.prompt : "";
+  const studio = `/app/lab/retro?prompt=${encodeURIComponent(prompt)}`;
+  const keepCreating = user
+    ? { label: "Keep creating in the studio", to: studio }
+    : { label: "Sign up to keep creating", to: `/auth?returnTo=${encodeURIComponent(studio)}` };
+
+  return (
+    <div className="mx-auto mt-6 w-full max-w-[560px]">
+      {gen.status === "loading" ? (
+        <div className="flex items-center justify-center gap-3 rounded-2xl border border-sky-300/20 bg-black/40 px-5 py-8 text-sky-100/80">
+          <Loader2 className="h-5 w-5 animate-spin" style={{ color: PS2.glow }} />
+          <span className="text-sm">Rendering your scene as a PS2 frame…</span>
+        </div>
+      ) : null}
+
+      {gen.status === "done" ? (
+        <div className="overflow-hidden rounded-2xl border border-sky-300/25 bg-black/40 shadow-[0_24px_60px_-28px_rgba(40,130,255,0.9)]">
+          <img src={gen.url} alt={gen.prompt} className="mx-auto block max-h-[62vh] w-auto" loading="eager" />
+          <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[13px] leading-snug text-sky-100/70">&ldquo;{gen.prompt}&rdquo;</p>
+            <Link to={keepCreating.to} className={cn(ps2Button, "shrink-0")}>
+              {keepCreating.label}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      ) : null}
+
+      {gen.status === "gated" ? (
+        <div className="rounded-2xl border border-sky-300/25 bg-[linear-gradient(135deg,rgba(7,20,58,0.9),rgba(2,6,23,0.9))] px-6 py-7 text-center">
+          <p className="font-display text-[15px] font-bold uppercase tracking-[0.06em] text-white">
+            That was your free PS2 image.
+          </p>
+          <p className="mx-auto mt-2 max-w-[42ch] text-sm text-sky-100/75">
+            Create an account to keep generating, save your scenes, and animate them.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+            <Link to={keepCreating.to} className={ps2Button}>
+              {keepCreating.label}
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <Link to="/pricing" className={ps2Ghost}>See pricing</Link>
+          </div>
+        </div>
+      ) : null}
+
+      {gen.status === "error" ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/[0.06] px-5 py-6 text-center">
+          <p className="text-sm text-amber-100/90">{gen.message}</p>
+          <button type="button" onClick={onRetry} className={ps2Ghost}>Try again</button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function RetroPolySection() {
   const [prompt, setPrompt] = useState("");
+  const [gen, setGen] = useState<GenState>({ status: "idle" });
   const inputRef = useRef<HTMLInputElement>(null);
+  const visitorToken = useVisitorToken();
 
-  /** Fill the hero box from an example tile; scroll it into view; never generate. */
   const useExample = (text: string) => {
     setPrompt(text);
     track("home_retro_example_used", { surface: "retro_hero", example: text.slice(0, 48) });
@@ -152,6 +231,35 @@ export default function RetroPolySection() {
       inputRef.current?.focus();
     });
   };
+
+  const generate = async (scene: string) => {
+    setGen({ status: "loading", prompt: scene });
+    track("home_retro_prompt_submit", { surface: "retro_hero", had_text: true });
+    track("home_retro_free_started", { surface: "retro_hero" });
+    try {
+      const { data, error } = await supabase.functions.invoke("retro-free-image", {
+        body: { prompt: scene, visitorToken },
+      });
+      if (error) throw error;
+      if (data?.gated) {
+        setGen({ status: "gated", prompt: scene });
+        track("home_retro_free_gated", { reason: String(data.reason ?? "quota") });
+        return;
+      }
+      if (data?.image_url) {
+        setGen({ status: "done", prompt: scene, url: String(data.image_url) });
+        track("home_retro_free_succeeded", { surface: "retro_hero" });
+        return;
+      }
+      throw new Error(typeof data?.error === "string" ? data.error : "No image returned.");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Generation failed. Try again.";
+      setGen({ status: "error", prompt: scene, message });
+      track("home_retro_free_error", { surface: "retro_hero" });
+    }
+  };
+
+  const busy = gen.status === "loading";
 
   return (
     <section
@@ -203,17 +311,18 @@ export default function RetroPolySection() {
 
           <p className="mx-auto mt-5 max-w-[52ch] text-[15px] leading-relaxed text-sky-100/75">
             Describe a character, a place, or a whole world. FUSE turns your scene into
-            low-poly game art with that early-2000s look — no reference photo, no 3D software,
-            no prompt engineering.
+            low-poly game art with that early-2000s look — your first image is free, right here.
           </p>
 
-          <RetroPromptBox value={prompt} onValue={setPrompt} inputRef={inputRef} />
+          <RetroPromptBox value={prompt} onValue={setPrompt} inputRef={inputRef} onGenerate={generate} busy={busy} />
 
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-            <a href="#ps2-examples" className={ps2Ghost}>
-              Explore PS2 examples
-            </a>
-          </div>
+          <ResultPanel gen={gen} onRetry={() => generate(prompt || ("prompt" in gen ? gen.prompt : ""))} />
+
+          {gen.status === "idle" ? (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <a href="#ps2-examples" className={ps2Ghost}>Explore PS2 examples</a>
+            </div>
+          ) : null}
         </div>
 
         <ul className="mt-11 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -222,8 +331,6 @@ export default function RetroPolySection() {
               <div className="overflow-hidden rounded-xl border border-sky-300/20 bg-black/40 shadow-[0_18px_40px_-24px_rgba(40,130,255,0.8)]">
                 <img
                   src={shot.src}
-                  // The prompt IS the alt text: it is literally what the picture shows, and
-                  // it is the point of the section.
                   alt={shot.prompt}
                   width={900}
                   height={1600}
