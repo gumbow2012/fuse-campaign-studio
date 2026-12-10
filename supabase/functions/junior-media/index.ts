@@ -39,6 +39,51 @@ function geminiKey() {
 }
 const GEMINI_ATTEMPTS = 3;
 
+// ---------- Claude (primary writer when ANTHROPIC_API_KEY is set) ----------
+const CLAUDE_MODEL = () => Deno.env.get("ANTHROPIC_MODEL")?.trim() || "claude-opus-5-5";
+
+async function claudeFetch(body: Record<string, unknown>, beta = "server-side-fallback-2026-07-01"): Promise<any> {
+  const key = Deno.env.get("ANTHROPIC_API_KEY")?.trim();
+  if (!key) return null;
+  const send = (auth: Record<string, string>) => fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", "anthropic-beta": beta, ...auth },
+    body: JSON.stringify({ fallbacks: "default", ...body }),
+  });
+  let res = await send({ "x-api-key": key });
+  if (res.status === 401) res = await send({ authorization: `Bearer ${key}` }); // user-linked keys
+  if (!res.ok) throw new Error(`Claude ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const out = await res.json();
+  if (out?.stop_reason === "refusal") throw new Error("Claude declined this request.");
+  return out;
+}
+
+// Gemini-style schema (Type.OBJECT etc.) -> JSON Schema for Claude structured outputs.
+function toJsonSchema(g: any): any {
+  if (!g || typeof g !== "object") return g;
+  const out: any = { type: String(g.type).toLowerCase() };
+  if (g.enum) out.enum = g.enum;
+  if (g.items) out.items = toJsonSchema(g.items);
+  if (g.properties) {
+    out.properties = Object.fromEntries(Object.entries(g.properties).map(([k, v]) => [k, toJsonSchema(v)]));
+    out.required = g.required ?? [];
+    out.additionalProperties = false;
+  }
+  return out;
+}
+
+async function askClaudeJson(prompt: string, schema: unknown, maxTokens = 16000): Promise<Record<string, any> | null> {
+  const body = await claudeFetch({
+    model: CLAUDE_MODEL(),
+    max_tokens: maxTokens,
+    output_config: { format: { type: "json_schema", schema: toJsonSchema(schema) } },
+    messages: [{ role: "user", content: prompt }],
+  });
+  if (!body) return null;
+  const text = (body.content ?? []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join("");
+  return JSON.parse(text);
+}
+
 async function askGeminiJson(args: {
   prompt: string;
   schema: unknown;
@@ -46,6 +91,13 @@ async function askGeminiJson(args: {
   temperature?: number;
   images?: { mimeType: string; data: string }[]; // base64, for vision
 }): Promise<Record<string, any>> {
+  // Text-only writing goes to Claude first; vision and failures fall back to Gemini.
+  if (!args.images?.length) {
+    try {
+      const c = await askClaudeJson(args.prompt, args.schema, Math.max(args.maxOutputTokens ?? 0, 16000));
+      if (c) return c;
+    } catch (e) { console.warn("claude json failed, using gemini:", errorMessage(e)); }
+  }
   const apiKey = geminiKey();
   if (!apiKey) throw new Error("Gemini is not configured (missing GEMINI_API_KEY).");
   const ai = new GoogleGenAI({ apiKey });
@@ -103,20 +155,13 @@ async function askGeminiText(args: { prompt: string; maxOutputTokens?: number; t
 
 // ---------- Claude (site builder — better HTML than flash; opt-in via key) ----------
 async function askClaudeHtml(prompt: string): Promise<string | null> {
-  const key = Deno.env.get("ANTHROPIC_API_KEY")?.trim();
-  if (!key) return null; // not configured -> caller falls back to Gemini
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({
-      model: Deno.env.get("ANTHROPIC_SITE_MODEL")?.trim() || "claude-sonnet-5-5",
-      max_tokens: 32000,
-      messages: [{ role: "user", content: prompt }],
-    }),
+  const body = await claudeFetch({
+    model: Deno.env.get("ANTHROPIC_SITE_MODEL")?.trim() || CLAUDE_MODEL(),
+    max_tokens: 32000,
+    messages: [{ role: "user", content: prompt }],
   });
-  if (!res.ok) throw new Error(`Claude ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const body = await res.json();
-  const text = (body?.content ?? []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join("").trim();
+  if (!body) return null; // not configured -> caller falls back to Gemini
+  const text = (body.content ?? []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join("").trim();
   return text || null;
 }
 
@@ -266,6 +311,12 @@ Rules:
 - Hook in the first 2 seconds. Works on mute (text carries it). One idea, one CTA per video.
 - Never mention "AI" or name any tool. Speak in videos, shots, scenes.
 - Vertical 9:16, 15-22 seconds each.
+VOICE — this is what separates us from AI slop:
+- Write like a person from that neighborhood talks: short, plain, specific. Owner lines sound like the owner (Spanish or Spanglish is fine when it fits). Read every line out loud; if nobody would say it, cut it.
+- Specific beats generic: a real dish, a real price, a real hour, a real detail ("we press the tortillas by hand", "open till 9"). Never generic praise.
+- BANNED words/phrases: hits different, gatekeep, if you know you know, the real deal, made with love/heart, come hungry, leave happy/as family, taste the tradition, elevate, unlock, next level, game changer, authentic, experience, journey, vibes, say less, mouthwatering, irresistible, look no further, your new favorite. No em dashes. No exclamation-mark spam.
+- On-screen text: max 6 words, no emoji. Captions: one or two plain sentences, max 2 hashtags.
+- NEVER invent offers, discounts, freebies, prices, menu items, awards or claims. Only use the offer/menu/facts given below; if there is no offer, the CTA is simply where/when to come or the phone number.
 `;
 
 function researchPrompt(niche: string, location: string | null, ads: any[], swipes: any[] = []): string {
@@ -804,8 +855,11 @@ Score it 0-100. List what's bad, what's missing, the CRO issues, quick wins, and
         ...(c.images ?? []).map((x: any) => x.url),
       ].filter((u: string) => !known.has(u)).map((url: string) => ({ url }));
       const photos = [...analyzed, ...rest].slice(0, 14);
-      const prompt = `${HOUSE_RULES}
-Build a single-page, mobile-first lead-generation website for this local business. Return ONLY a complete valid HTML document (<!DOCTYPE html>...), no markdown, no explanation. Inline all CSS in a <style> tag. No external JS/CSS/fonts except system fonts. Make it look premium and modern.
+      const prompt = `You are a senior web designer building the real public website for a local business. Customers will see this page.
+Build a single-page, mobile-first website. Return ONLY a complete valid HTML document (<!DOCTYPE html>...), no markdown, no explanation. Inline all CSS in a <style> tag. No external JS. Google Fonts via <link> is allowed.
+DESIGN: it must look like a real, confident local brand, not a template or an AI demo. One strong display font + one text font, a palette from the brand colours, generous spacing, big real photography, short copy. No gradients-on-everything, no glassmorphism, no emoji, no "badge" labels, no icon soup. If there are few or no photos, lean on bold typography and colour blocks instead of empty image boxes.
+COPY: plain and specific, in the voice of the business. Banned: elevate, authentic, experience, journey, mouthwatering, irresistible, look no further, game changer, next level, "made with love". No em dashes.
+NEVER put internal material on the page: no video concepts, scripts, shot lists, hooks, storyboards, audit notes, "concept", "featured video", marketing strategy or anything addressed to us rather than to customers.
 
 Must include: a hero with the name + a strong headline + a primary call-to-action (call / order / book), the offer, what they're known for, a menu/services section, location + hours, and a sticky click-to-call button. Use their vibe/colors.
 Use the REAL menu/services, prices, phone, address and hours below exactly — never invent items, prices or contact details; if something is missing, leave that bit out (a menu with no prices is fine; a menu with made-up prices is not).
