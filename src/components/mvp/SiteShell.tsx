@@ -265,7 +265,11 @@ export default function SiteShell({ children }: { children: ReactNode }) {
                   <Link to="/auth?mode=signin">Sign in</Link>
                 </Button>
                 <Button asChild className={cn("h-9 rounded-full bg-cyan-300 px-3 text-[13px] font-semibold text-slate-950 hover:bg-cyan-200", focusRing)}>
-                  <Link to={signedOutCta.to}>{signedOutCta.labelShort}</Link>
+                  {pathname === "/" ? (
+                    <a href="#retro-hero-prompt">{signedOutCta.labelShort}</a>
+                  ) : (
+                    <Link to={signedOutCta.to}>{signedOutCta.labelShort}</Link>
+                  )}
                 </Button>
               </div>
             )}
@@ -360,9 +364,11 @@ export default function SiteShell({ children }: { children: ReactNode }) {
                     ) : (
                       <>
                         <Button asChild className={cn("min-h-11 w-full rounded-full bg-cyan-300 text-slate-950 hover:bg-cyan-200", focusRing)}>
-                          <Link to={signedOutCta.to} onClick={closeMenu}>
-                            {signedOutCta.label}
-                          </Link>
+                          {pathname === "/" ? (
+                            <a href="#retro-hero-prompt" onClick={closeMenu}>{signedOutCta.label}</a>
+                          ) : (
+                            <Link to={signedOutCta.to} onClick={closeMenu}>{signedOutCta.label}</Link>
+                          )}
                         </Button>
                         <Button
                           asChild
@@ -424,7 +430,11 @@ export default function SiteShell({ children }: { children: ReactNode }) {
                         <Link to="/auth?mode=signin">Sign in</Link>
                       </Button>
                       <Button asChild className={cn("h-10 rounded-full bg-cyan-300 px-5 text-sm font-semibold text-slate-950 hover:bg-cyan-200", focusRing)}>
-                        <Link to={signedOutCta.to}>{signedOutCta.label}</Link>
+                        {pathname === "/" ? (
+                          <a href="#retro-hero-prompt">{signedOutCta.label}</a>
+                        ) : (
+                          <Link to={signedOutCta.to}>{signedOutCta.label}</Link>
+                        )}
                       </Button>
                     </>
 

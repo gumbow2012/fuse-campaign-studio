@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, Lock, Sparkles } from "lucide-react";
 import { PS2, ps2Button } from "@/components/maddenai/ps2";
 import { track } from "@/lib/analytics/track";
+import { buildRetroEntryHref, RETRO_PROMPT_MAX_LENGTH } from "@/lib/retroEntry";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -34,59 +35,22 @@ function RetroPromptBox({
   value,
   onValue,
   inputRef,
+  signedIn,
   onGenerate,
 }: {
   value: string;
   onValue: (v: string) => void;
   inputRef: React.RefObject<HTMLTextAreaElement>;
+  signedIn: boolean;
   onGenerate: (scene: string) => void;
 }) {
-  const [typed, setTyped] = useState("");
-  const [live, setLive] = useState(false);
-  const liveRef = useRef(false);
-
-  useEffect(() => {
-    if (liveRef.current) return;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      setTyped(SHOTS[0].prompt);
-      return;
-    }
-    let shot = 0;
-    let char = 0;
-    let erasing = false;
-    let timer: number;
-    const tick = () => {
-      if (liveRef.current) return;
-      const full = SHOTS[shot].prompt;
-      char += erasing ? -1 : 1;
-      setTyped(full.slice(0, char));
-      let delay = erasing ? 28 : 58;
-      if (!erasing && char >= full.length) { erasing = true; delay = 1500; }
-      else if (erasing && char <= 0) { erasing = false; shot = (shot + 1) % SHOTS.length; delay = 320; }
-      timer = window.setTimeout(tick, delay);
-    };
-    timer = window.setTimeout(tick, 700);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    if (value && !liveRef.current) {
-      liveRef.current = true;
-      setLive(true);
-    }
-  }, [value]);
-
-  const goLive = () => {
-    liveRef.current = true;
-    setLive(true);
-  };
+  const [showPromptError, setShowPromptError] = useState(false);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const scene = value.trim();
     if (!scene) {
-      goLive();
+      setShowPromptError(true);
       inputRef.current?.focus();
       return;
     }
@@ -94,7 +58,7 @@ function RetroPromptBox({
   };
 
   return (
-    <form onSubmit={submit} className="mx-auto mt-8 w-full max-w-[680px] text-left">
+    <form onSubmit={submit} className="mx-auto mt-5 w-full max-w-[680px] text-left sm:mt-8">
       <div className="rounded-2xl border border-white/12 bg-[#0b0f16]/95 p-3 shadow-[0_18px_70px_-20px_rgba(0,0,0,0.9)] backdrop-blur-2xl focus-within:border-[hsl(var(--electric-blue)/0.5)]">
         <label htmlFor="retro-hero-prompt" className="sr-only">
           Describe a scene to turn into a PS2-style image
@@ -103,12 +67,16 @@ function RetroPromptBox({
           id="retro-hero-prompt"
           ref={inputRef}
           value={value}
-          onChange={(e) => { goLive(); onValue(e.target.value); }}
-          onFocus={goLive}
+          onChange={(event) => {
+            onValue(event.target.value);
+            setShowPromptError(false);
+          }}
           rows={3}
-          maxLength={600}
-          placeholder={live ? "Describe the shot — a scene, a character, a place…" : `${typed}▋`}
-          className="w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-white placeholder:text-sky-100/45 focus:outline-none disabled:opacity-60"
+          maxLength={RETRO_PROMPT_MAX_LENGTH}
+          placeholder="A lowrider rolling past a neon taqueria…"
+          aria-invalid={showPromptError && !value.trim() ? true : undefined}
+          aria-describedby="retro-hero-next-step"
+          className="w-full scroll-mt-40 resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-white placeholder:text-sky-100/45 focus:outline-none disabled:opacity-60"
         />
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -121,15 +89,19 @@ function RetroPromptBox({
             <span className="text-foreground/45">Format</span> 9:16
           </span>
 
-          <div className="ml-auto flex items-center gap-3">
-            <span className="hidden text-[12px] text-sky-200/70 sm:block">First one free</span>
-            <button type="submit" className={cn(ps2Button, "shrink-0")}>
-              <Sparkles size={16} />
-              Create free account
-              <ArrowRight className="h-[16px] w-[16px] transition-transform duration-200 group-hover:translate-x-[4px] motion-reduce:transition-none" />
-            </button>
-          </div>
+          <button type="submit" className={cn(ps2Button, "w-full justify-center sm:ml-auto sm:w-auto")}>
+            <Sparkles size={16} aria-hidden="true" />
+            {signedIn ? "Open PS2 Studio" : "Continue to sign up"}
+            <ArrowRight aria-hidden="true" className="h-[16px] w-[16px] transition-transform duration-200 group-hover:translate-x-[4px] motion-reduce:transition-none" />
+          </button>
         </div>
+        <p id="retro-hero-next-step" className="mt-3 px-1 text-xs leading-5 text-sky-100/75" aria-live="polite">
+          {showPromptError && !value.trim()
+            ? "Describe your scene or pick an example below."
+            : signedIn
+              ? "Your prompt will be ready to edit and generate in PS2 Studio."
+              : "Create a free account to open your scene in PS2 Studio. Generation uses credits."}
+        </p>
       </div>
     </form>
   );
@@ -141,21 +113,21 @@ export default function RetroPolySection() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const useExample = (text: string) => {
+  const applyExample = (text: string) => {
     setPrompt(text);
     track("home_retro_example_used", { surface: "retro_hero", example: text.slice(0, 48) });
     requestAnimationFrame(() => {
-      inputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      inputRef.current?.focus();
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      inputRef.current?.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth", block: "center" });
+      inputRef.current?.focus({ preventScroll: true });
     });
   };
 
   // Account-first (Kade 2026-12-10): capture the scene, then push to signup — the studio
   // is where it actually generates. Signed-in visitors skip straight there.
   const handoff = (scene: string) => {
-    track("home_retro_prompt_submit", { surface: "retro_hero", had_text: true });
-    const studio = `/app/lab/retro?prompt=${encodeURIComponent(scene)}`;
-    navigate(user ? studio : `/auth?mode=signup&returnTo=${encodeURIComponent(studio)}`);
+    track("home_retro_prompt_submit", { surface: "retro_hero", had_text: true, signed_in: Boolean(user) });
+    navigate(buildRetroEntryHref(scene, Boolean(user)));
   };
 
   return (
@@ -185,7 +157,7 @@ export default function RetroPolySection() {
       />
       <div aria-hidden className="crt-overlay" />
 
-      <div className="container relative z-[2] py-16 lg:py-24">
+      <div className="container relative z-[2] py-10 sm:py-16 lg:py-20">
         <div className="mx-auto max-w-[760px] text-center">
           <p className="flex items-center justify-center gap-2.5">
             <span className="font-display text-[11px] font-bold uppercase tracking-[0.3em] text-sky-200/80">
@@ -208,10 +180,16 @@ export default function RetroPolySection() {
 
           <p className="mx-auto mt-5 max-w-[52ch] text-[15px] leading-relaxed text-sky-100/75">
             Describe a character, a place, or a whole world. FUSE turns your scene into
-            low-poly game art with that early-2000s look — your first image is free, right here.
+            low-poly game art with the look of an early-2000s console game.
           </p>
 
-          <RetroPromptBox value={prompt} onValue={setPrompt} inputRef={inputRef} onGenerate={handoff} />
+          <RetroPromptBox
+            value={prompt}
+            onValue={setPrompt}
+            inputRef={inputRef}
+            signedIn={Boolean(user)}
+            onGenerate={handoff}
+          />
         </div>
 
         <ul className="mt-11 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -230,7 +208,7 @@ export default function RetroPolySection() {
               </div>
               <button
                 type="button"
-                onClick={() => useExample(shot.prompt)}
+                onClick={() => applyExample(shot.prompt)}
                 className={cn(
                   "mt-2 block w-full rounded-lg px-1 py-1 text-left text-[11.5px] leading-snug text-sky-100/60 transition-colors hover:text-sky-100",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70",

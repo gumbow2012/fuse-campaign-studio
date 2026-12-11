@@ -8,6 +8,7 @@
  * storage so usePendingReferral() keeps working unchanged.
  */
 import { normalizeReferralCode, readPendingReferralCode, storePendingReferralCode } from "@/lib/pendingReferral";
+import { readRetroEntryPrompt } from "@/lib/retroEntry";
 
 export const PENDING_AUTH_INTENT_KEY = "fuse.pendingAuthIntent";
 
@@ -24,7 +25,8 @@ export function sanitizeReturnTo(raw: string | null | undefined): string | undef
   if (!value.startsWith("/")) return undefined;
   // Block protocol-relative ("//evil.com") and backslash tricks.
   if (value.startsWith("//") || value.startsWith("/\\")) return undefined;
-  if (value.length > 512) return undefined;
+  // The encoded PS2 prompt can exceed the general internal redirect limit.
+  if (value.length > 512 && !readRetroEntryPrompt(value)) return undefined;
   return value;
 }
 

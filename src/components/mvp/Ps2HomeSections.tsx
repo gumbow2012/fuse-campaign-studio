@@ -4,6 +4,8 @@ import { ArrowRight, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { track } from "@/lib/analytics/track";
 import { PS2_GALLERY } from "@/data/ps2Gallery";
+import { useAuth } from "@/contexts/AuthContext";
+import { buildRetroEntryHref } from "@/lib/retroEntry";
 
 /**
  * The PS2-first homepage body, inserted right after the generator hero (RetroPolySection).
@@ -20,8 +22,6 @@ import { PS2_GALLERY } from "@/data/ps2Gallery";
 
 const GALLERY = PS2_GALLERY;
 const CATEGORIES = ["All", "Worlds", "Stores", "Interiors", "Vehicles", "Products"] as const;
-
-const retroHref = (prompt: string) => `/app/lab/retro?prompt=${encodeURIComponent(prompt)}`;
 
 function HowItWorks() {
   const steps = [
@@ -47,6 +47,7 @@ function HowItWorks() {
 }
 
 function Gallery() {
+  const { user } = useAuth();
   const [filter, setFilter] = useState<(typeof CATEGORIES)[number]>("All");
   const shown = useMemo(
     () => (filter === "All" ? GALLERY : GALLERY.filter((g) => g.category === filter)),
@@ -72,6 +73,7 @@ function Gallery() {
             key={c}
             type="button"
             onClick={() => setFilter(c)}
+            aria-pressed={filter === c}
             className={cn(
               "rounded-full border px-3.5 py-1.5 font-display text-[11px] font-semibold uppercase tracking-[0.12em] transition-colors",
               filter === c
@@ -88,7 +90,7 @@ function Gallery() {
         <p className="mt-8 text-center text-sm text-muted-foreground">No scenes in this category yet.</p>
       ) : (
         <ul className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {shown.map((item, i) => (
+          {shown.map((item) => (
             <li key={item.id} className="group overflow-hidden rounded-xl border border-white/10 bg-black/40">
               <div className="relative">
                 <img
@@ -96,7 +98,7 @@ function Gallery() {
                   alt={`PS2-style campaign scene: ${item.caption}`}
                   width={item.width}
                   height={item.height}
-                  loading={i < 4 ? "eager" : "lazy"}
+                  loading="lazy"
                   decoding="async"
                   className="aspect-[9/16] w-full object-cover"
                 />
@@ -105,7 +107,7 @@ function Gallery() {
                 </div>
               </div>
               <Link
-                to={retroHref(item.caption)}
+                to={buildRetroEntryHref(item.caption, Boolean(user))}
                 onClick={() => track("home_ps2_gallery_inspire", { surface: "home_gallery", id: item.id })}
                 className="flex items-center justify-between gap-1 px-3 py-2.5 font-display text-[10.5px] font-semibold uppercase tracking-[0.14em] text-sky-200/80 transition-colors hover:bg-white/[0.04] hover:text-sky-100"
               >
@@ -137,14 +139,14 @@ function AnimationNext() {
             same low-poly frames into a short clip.
           </p>
           <div className="mt-6">
-            <Link
-              to="/app/lab/retro"
+            <a
+              href="#retro-hero-prompt"
               onClick={() => track("home_ps2_animation_cta", { surface: "home_animation" })}
               className="inline-flex items-center gap-2 rounded-xl border border-sky-200/40 bg-sky-400/10 px-5 py-3 font-display text-[12px] font-bold uppercase tracking-[0.14em] text-sky-50 transition-colors hover:bg-sky-400/15"
             >
               Create an image first
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
+            </a>
           </div>
         </div>
       </div>
@@ -163,7 +165,7 @@ const FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: "Can I use an example as a starting point?",
-    a: "Yes. Pick any example and we open the studio with a prompt written from that scene. It is a fresh starting point you can edit — not a copy of the original.",
+    a: "Yes. Pick an example to start with a prompt you can edit. If you need an account, your prompt carries through signup into PS2 Studio.",
   },
   {
     q: "How do I download the result?",
@@ -213,14 +215,14 @@ function FinalCta() {
           Your next world starts with a sentence.
         </h2>
         <div className="mt-7">
-          <Link
-            to="/app/lab/retro"
+          <a
+            href="#retro-hero-prompt"
             onClick={() => track("home_ps2_final_cta", { surface: "home_final" })}
             className="group inline-flex items-center gap-2.5 rounded-xl border border-sky-200/60 bg-[linear-gradient(180deg,#8FD0FF_0%,#3C8CFF_45%,#1A4FD6_100%)] px-6 py-4 font-display text-[13px] font-bold uppercase tracking-[0.14em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_12px_30px_-12px_rgba(60,150,255,0.9)] transition hover:brightness-110"
           >
             Create my PS2 image
             <ArrowRight className="h-[18px] w-[18px] transition-transform group-hover:translate-x-[5px] motion-reduce:transition-none" aria-hidden="true" />
-          </Link>
+          </a>
         </div>
       </div>
     </section>

@@ -13,6 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { getAbsoluteSiteUrl } from "@/lib/site-url";
 import { clearPendingCheckout, trackEventOnce } from "@/lib/metaPixel";
 import { track } from "@/lib/analytics/track";
+import { readRetroEntryPrompt } from "@/lib/retroEntry";
 import { readPendingReferralCode, storePendingReferralCode } from "@/lib/pendingReferral";
 import { usePendingReferral } from "@/hooks/usePendingReferral";
 import UniversalAuthPanel, { type AuthMode } from "@/components/auth/UniversalAuthPanel";
@@ -55,18 +56,13 @@ export default function AuthPage() {
   // resolveIntentDestination already refuses /auth; keep the belt-and-braces default.
   const destination = resolveIntentDestination(intent) || "/app/templates";
 
-  /**
-   * When the visitor arrived mid-scene from the PS2 hero, show their saved scene and
-   * contextual copy instead of the generic sign-in header. The prompt rides in the
-   * already-sanitized returnTo (`/app/lab/retro?prompt=…`); parse it back out and let
-   * React escape it on render — never raw HTML, and never into analytics.
-   */
-  const scenePrompt = useMemo(() => {
-    const rt = intent.returnTo;
-    if (!rt || !rt.startsWith("/app/lab/retro") || !rt.includes("?")) return null;
-    const prompt = new URLSearchParams(rt.slice(rt.indexOf("?") + 1)).get("prompt")?.trim();
-    return prompt ? prompt.slice(0, 200) : null;
-  }, [intent.returnTo]);
+  const scenePrompt = readRetroEntryPrompt(intent.returnTo);
+  const hasScenePrompt = Boolean(scenePrompt);
+
+  useEffect(() => {
+    if (authLoading || user || !hasScenePrompt || initialMode !== "signup") return;
+    track("ps2_signup_view", { surface: "auth_page" });
+  }, [authLoading, hasScenePrompt, initialMode, user]);
 
   useEffect(() => {
     const referred = Boolean(searchParams.get("ref")) || Boolean(intent.referralCode);
@@ -151,15 +147,15 @@ export default function AuthPage() {
               <p className="mt-2 text-sm leading-6 text-slate-400">
                 {scenePrompt
                   ? (mode === "signup"
-                      ? "Create your account to generate it."
-                      : "Sign in to generate it.")
+                      ? "Create a free account to open your scene in PS2 Studio."
+                      : "Sign in to open your scene in PS2 Studio.")
                   : mode === "signup"
                   ? "Start building campaigns with FUSE."
                   : "Sign in or create your account to continue."}
               </p>
               {scenePrompt ? (
-                <div className="mt-3 rounded-lg border border-cyan-300/20 bg-cyan-400/[0.05] px-4 py-2.5 text-sm italic leading-6 text-slate-200">
-                  &ldquo;{scenePrompt}&rdquo;
+                <div className="mt-3 break-words rounded-lg border border-cyan-300/20 bg-cyan-400/[0.05] px-4 py-2.5 text-sm italic leading-6 text-slate-200">
+                  &ldquo;{scenePrompt.length > 200 ? `${scenePrompt.slice(0, 200)}…` : scenePrompt}&rdquo;
                 </div>
               ) : null}
 
@@ -168,7 +164,7 @@ export default function AuthPage() {
                 className="mt-5"
                 oauthRedirectTo={getAbsoluteSiteUrl("/auth")}
                 initialMode={initialMode}
-                emailCtaLabel="Continue"
+                emailCtaLabel={hasScenePrompt ? "Create account & continue" : "Continue"}
                 autoRequestEmail={autoRequestEmail}
                 onModeChange={setMode}
 

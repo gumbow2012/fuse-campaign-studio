@@ -3,6 +3,7 @@
  * account-creation UI. The only path back to /auth is an explicit sign-out.
  */
 import { describe, expect, it } from "vitest";
+import { buildRetroEntryHref, readRetroEntryPrompt, RETRO_PROMPT_MAX_LENGTH } from "@/lib/retroEntry";
 import { resolveIntentDestination, sanitizeReturnTo, DEFAULT_AUTH_DESTINATION } from "@/lib/pendingAuthIntent";
 import {
   normalizeOfferState,
@@ -23,6 +24,24 @@ describe("post-auth destination", () => {
     );
     expect(resolveIntentDestination({ templateId: "abc" })).toBe("/app/templates?template=abc");
     expect(resolveIntentDestination({})).toBe(DEFAULT_AUTH_DESTINATION);
+  });
+
+  it("keeps the full PS2 prompt through signup, including encoded characters", () => {
+    const prompt = "夜 🌙 & #? % ".repeat(80).slice(0, RETRO_PROMPT_MAX_LENGTH).trim();
+    const signup = new URL(buildRetroEntryHref(prompt, false), "https://fuse-us.com");
+    const returnTo = signup.searchParams.get("returnTo");
+    expect(signup.searchParams.get("mode")).toBe("signup");
+    expect(returnTo).toBe(buildRetroEntryHref(prompt, true));
+    expect(returnTo!.length).toBeGreaterThan(512);
+    expect(readRetroEntryPrompt(sanitizeReturnTo(returnTo))).toBe(prompt);
+  });
+
+  it("limits the long return target exception to bounded PS2 prompts", () => {
+    const largeValue = "x".repeat(RETRO_PROMPT_MAX_LENGTH + 1);
+    expect(sanitizeReturnTo(`/app/lab/retro?prompt=${largeValue}`)).toBeUndefined();
+    expect(sanitizeReturnTo(`/app/lab/retro?other=${largeValue}`)).toBeUndefined();
+    expect(sanitizeReturnTo(`/app/lab/retro-extra?prompt=${largeValue}`)).toBeUndefined();
+    expect(sanitizeReturnTo(`/app/lab/retro?prompt=${largeValue.slice(1)}&other=1`)).toBeUndefined();
   });
 
   it("rejects external return targets", () => {
