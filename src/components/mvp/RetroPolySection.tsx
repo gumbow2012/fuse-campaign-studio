@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Loader2 } from "lucide-react";
-import { PS2, Ps2Glyph, ps2Button, ps2Ghost } from "@/components/maddenai/ps2";
+import { ArrowRight, Loader2, Lock, Sparkles } from "lucide-react";
+import { PS2, ps2Button, ps2Ghost } from "@/components/maddenai/ps2";
 import { track } from "@/lib/analytics/track";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
@@ -64,7 +64,7 @@ function RetroPromptBox({
 }: {
   value: string;
   onValue: (v: string) => void;
-  inputRef: React.RefObject<HTMLInputElement>;
+  inputRef: React.RefObject<HTMLTextAreaElement>;
   onGenerate: (scene: string) => void;
   busy: boolean;
 }) {
@@ -121,36 +121,52 @@ function RetroPromptBox({
   };
 
   return (
-    <form onSubmit={submit} className="mx-auto mt-8 w-full max-w-[640px]">
-      <div className="flex flex-col gap-2 rounded-2xl border border-sky-300/30 bg-black/45 p-2 shadow-[0_0_60px_-24px_rgba(77,168,255,0.9)] focus-within:border-sky-300/60 sm:flex-row sm:items-center">
+    <form onSubmit={submit} className="mx-auto mt-8 w-full max-w-[680px] text-left">
+      <div className="rounded-2xl border border-white/12 bg-[#0b0f16]/95 p-3 shadow-[0_18px_70px_-20px_rgba(0,0,0,0.9)] backdrop-blur-2xl focus-within:border-[hsl(var(--electric-blue)/0.5)]">
         <label htmlFor="retro-hero-prompt" className="sr-only">
           Describe a scene to turn into a PS2-style image
         </label>
-        <input
+        <textarea
           id="retro-hero-prompt"
           ref={inputRef}
           value={value}
           onChange={(e) => { goLive(); onValue(e.target.value); }}
           onFocus={goLive}
+          rows={3}
           maxLength={600}
           disabled={busy}
-          placeholder={live ? "A lowrider outside a corner store at sunset…" : `${typed}▋`}
-          className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[15px] text-white placeholder:text-sky-100/55 focus:outline-none disabled:opacity-60"
+          placeholder={live ? "Describe the shot — a scene, a character, a place…" : `${typed}▋`}
+          className="w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-white placeholder:text-sky-100/45 focus:outline-none disabled:opacity-60"
         />
-        <button type="submit" disabled={busy} className={cn(ps2Button, "w-full shrink-0 sm:w-auto")}>
-          {busy ? (
-            <>
-              <Loader2 className="h-[18px] w-[18px] animate-spin" />
-              Rendering…
-            </>
-          ) : (
-            <>
-              <Ps2Glyph />
-              Create my PS2 image
-              <ArrowRight className="h-[18px] w-[18px] transition-transform duration-200 group-hover:translate-x-[5px] motion-reduce:transition-none" />
-            </>
-          )}
-        </button>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {/* The only model — locked. This box IS the PS2 generator, so there is no picker. */}
+          <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[hsl(var(--electric-blue)/0.55)] bg-[hsl(var(--electric-blue)/0.16)] px-2.5 py-1.5 font-display text-[12px] font-semibold tracking-[0.05em] text-[hsl(var(--electric-cyan))]">
+            <Lock size={12} className="opacity-80" />
+            Retro PS2
+          </span>
+          <span className="hidden shrink-0 items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1.5 font-display text-[12px] font-semibold tracking-[0.05em] text-foreground/70 sm:flex">
+            <span className="text-foreground/45">Format</span> 9:16
+          </span>
+
+          <div className="ml-auto flex items-center gap-3">
+            <span className="hidden text-[12px] text-sky-200/70 sm:block">First one free</span>
+            <button type="submit" disabled={busy} className={cn(ps2Button, "shrink-0")}>
+              {busy ? (
+                <>
+                  <Loader2 className="h-[18px] w-[18px] animate-spin" />
+                  Rendering…
+                </>
+              ) : (
+                <>
+                  <Sparkles size={16} />
+                  Generate Free
+                  <ArrowRight className="h-[16px] w-[16px] transition-transform duration-200 group-hover:translate-x-[4px] motion-reduce:transition-none" />
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     </form>
   );
@@ -220,7 +236,7 @@ function ResultPanel({ gen, onRetry }: { gen: GenState; onRetry: () => void }) {
 export default function RetroPolySection() {
   const [prompt, setPrompt] = useState("");
   const [gen, setGen] = useState<GenState>({ status: "idle" });
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const visitorToken = useVisitorToken();
 
   const useExample = (text: string) => {
