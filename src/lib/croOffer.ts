@@ -19,7 +19,7 @@ export const CREDITS_BEHIND_THE_SCENES =
 /** Free-sample block. Never rendered in the same viewport as a paid offer. */
 export const FREE_SAMPLE = {
   title: "Try FUSE free",
-  body: "Upload one product photo. Get one sample video. No card required.",
+  body: "Add the product photos your template asks for and get one sample video. No card required.",
 } as const;
 
 /** Approximate campaigns per month, by plan key. */
