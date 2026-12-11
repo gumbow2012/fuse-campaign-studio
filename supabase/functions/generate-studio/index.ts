@@ -522,7 +522,13 @@ function collectImageUrls(input: StartInput) {
     if (!url || seen.has(url)) continue;
     seen.add(url);
     urls.push(url);
-    if (urls.length >= MAX_REFERENCE_IMAGES) break;
+  }
+  const videoModel = input.kind === "video" ? getVideoModel(input.model) : null;
+  const maxReferences = videoModel && providerVideoKey(videoModel) === "seedance-2.5"
+    ? (videoModel.key === "poly-2.5" ? POLY_MAX_USER_REFERENCES : 30)
+    : MAX_REFERENCE_IMAGES;
+  if (urls.length > maxReferences) {
+    throw new Error(`This model accepts at most ${maxReferences} reference images; received ${urls.length}. Remove extra references before generating.`);
   }
   return urls;
 }
