@@ -333,12 +333,6 @@ export default function RetroPolySection() {
           <RetroPromptBox value={prompt} onValue={setPrompt} inputRef={inputRef} onGenerate={generate} busy={busy} />
 
           <ResultPanel gen={gen} onRetry={() => generate(prompt || ("prompt" in gen ? gen.prompt : ""))} />
-
-          {gen.status === "idle" ? (
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-              <a href="#ps2-examples" className={ps2Ghost}>Explore PS2 examples</a>
-            </div>
-          ) : null}
         </div>
 
         <ul className="mt-11 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
