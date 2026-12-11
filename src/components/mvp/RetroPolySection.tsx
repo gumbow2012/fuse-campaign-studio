@@ -1,20 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight, Loader2, Lock, Sparkles } from "lucide-react";
-import { PS2, ps2Button, ps2Ghost } from "@/components/maddenai/ps2";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ArrowRight, Lock, Sparkles } from "lucide-react";
+import { PS2, ps2Button } from "@/components/maddenai/ps2";
 import { track } from "@/lib/analytics/track";
 import { cn } from "@/lib/utils";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 
 /**
  * Homepage hero for the PS2 image generator — the one thing on FUSE nobody else sells.
  *
- * You type a scene and get a PS2 still right here, no account, no studio hop (Kade's call
- * 2026-12-10: the homepage box IS the generator). The first image is free for any visitor;
- * past that the gate sends them to sign up / keep creating. Generation runs through the
- * capped `retro-free-image` function — one free per visitor token + a per-IP daily backstop,
- * so the public endpoint can't be drained. Animation (Poly 2.5) is a later step, downstream.
+ * You type a scene and press Generate; the box hands the scene to signup (Kade 2026-12-10:
+ * create a free account first), then on into the studio where it generates. Signed-in
+ * visitors skip straight to the studio with the scene. The scene rides through on the
+ * /auth returnTo and is shown on the account screen ("Your scene is saved").
  *
  * EVERY example tile below is a real output of this model from the verification sweep. Do not
  * put a hand-made mock or another model's frame in this grid: the section is a claim about
@@ -32,41 +30,16 @@ const SHOTS: Shot[] = [
   { src: "/retro-showcase/motel-pool.webp", prompt: "a motel pool" },
 ];
 
-type GenState =
-  | { status: "idle" }
-  | { status: "loading"; prompt: string }
-  | { status: "done"; prompt: string; url: string }
-  | { status: "gated"; prompt: string }
-  | { status: "error"; prompt: string; message: string };
-
-/** One stable per-browser id so "one free image per visitor" survives reloads. */
-function useVisitorToken() {
-  return useMemo(() => {
-    try {
-      let t = window.localStorage.getItem("fuse_free_ps2_token");
-      if (!t) {
-        t = crypto.randomUUID();
-        window.localStorage.setItem("fuse_free_ps2_token", t);
-      }
-      return t;
-    } catch {
-      return crypto.randomUUID();
-    }
-  }, []);
-}
-
 function RetroPromptBox({
   value,
   onValue,
   inputRef,
   onGenerate,
-  busy,
 }: {
   value: string;
   onValue: (v: string) => void;
   inputRef: React.RefObject<HTMLTextAreaElement>;
   onGenerate: (scene: string) => void;
-  busy: boolean;
 }) {
   const [typed, setTyped] = useState("");
   const [live, setLive] = useState(false);
@@ -134,7 +107,6 @@ function RetroPromptBox({
           onFocus={goLive}
           rows={3}
           maxLength={600}
-          disabled={busy}
           placeholder={live ? "Describe the shot — a scene, a character, a place…" : `${typed}▋`}
           className="w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-white placeholder:text-sky-100/45 focus:outline-none disabled:opacity-60"
         />
@@ -151,19 +123,10 @@ function RetroPromptBox({
 
           <div className="ml-auto flex items-center gap-3">
             <span className="hidden text-[12px] text-sky-200/70 sm:block">First one free</span>
-            <button type="submit" disabled={busy} className={cn(ps2Button, "shrink-0")}>
-              {busy ? (
-                <>
-                  <Loader2 className="h-[18px] w-[18px] animate-spin" />
-                  Rendering…
-                </>
-              ) : (
-                <>
-                  <Sparkles size={16} />
-                  Generate Free
-                  <ArrowRight className="h-[16px] w-[16px] transition-transform duration-200 group-hover:translate-x-[4px] motion-reduce:transition-none" />
-                </>
-              )}
+            <button type="submit" className={cn(ps2Button, "shrink-0")}>
+              <Sparkles size={16} />
+              Create free account
+              <ArrowRight className="h-[16px] w-[16px] transition-transform duration-200 group-hover:translate-x-[4px] motion-reduce:transition-none" />
             </button>
           </div>
         </div>
@@ -172,72 +135,11 @@ function RetroPromptBox({
   );
 }
 
-/** The generated still + what to do next, shown under the prompt box. */
-function ResultPanel({ gen, onRetry }: { gen: GenState; onRetry: () => void }) {
-  const { user } = useAuth();
-  if (gen.status === "idle") return null;
-
-  const prompt = "prompt" in gen ? gen.prompt : "";
-  const studio = `/app/lab/retro?prompt=${encodeURIComponent(prompt)}`;
-  const keepCreating = user
-    ? { label: "Keep creating in the studio", to: studio }
-    : { label: "Sign up to keep creating", to: `/auth?returnTo=${encodeURIComponent(studio)}` };
-
-  return (
-    <div className="mx-auto mt-6 w-full max-w-[560px]">
-      {gen.status === "loading" ? (
-        <div className="flex items-center justify-center gap-3 rounded-2xl border border-sky-300/20 bg-black/40 px-5 py-8 text-sky-100/80">
-          <Loader2 className="h-5 w-5 animate-spin" style={{ color: PS2.glow }} />
-          <span className="text-sm">Rendering your scene as a PS2 frame…</span>
-        </div>
-      ) : null}
-
-      {gen.status === "done" ? (
-        <div className="overflow-hidden rounded-2xl border border-sky-300/25 bg-black/40 shadow-[0_24px_60px_-28px_rgba(40,130,255,0.9)]">
-          <img src={gen.url} alt={gen.prompt} className="mx-auto block max-h-[62vh] w-auto" loading="eager" />
-          <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-[13px] leading-snug text-sky-100/70">&ldquo;{gen.prompt}&rdquo;</p>
-            <Link to={keepCreating.to} className={cn(ps2Button, "shrink-0")}>
-              {keepCreating.label}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
-      ) : null}
-
-      {gen.status === "gated" ? (
-        <div className="rounded-2xl border border-sky-300/25 bg-[linear-gradient(135deg,rgba(7,20,58,0.9),rgba(2,6,23,0.9))] px-6 py-7 text-center">
-          <p className="font-display text-[15px] font-bold uppercase tracking-[0.06em] text-white">
-            That was your free PS2 image.
-          </p>
-          <p className="mx-auto mt-2 max-w-[42ch] text-sm text-sky-100/75">
-            Create an account to keep generating, save your scenes, and animate them.
-          </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-            <Link to={keepCreating.to} className={ps2Button}>
-              {keepCreating.label}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <Link to="/pricing" className={ps2Ghost}>See pricing</Link>
-          </div>
-        </div>
-      ) : null}
-
-      {gen.status === "error" ? (
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/[0.06] px-5 py-6 text-center">
-          <p className="text-sm text-amber-100/90">{gen.message}</p>
-          <button type="button" onClick={onRetry} className={ps2Ghost}>Try again</button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 export default function RetroPolySection() {
   const [prompt, setPrompt] = useState("");
-  const [gen, setGen] = useState<GenState>({ status: "idle" });
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const visitorToken = useVisitorToken();
+  const { user } = useAuth();
+  const navigate = useNavigate();
 
   const useExample = (text: string) => {
     setPrompt(text);
@@ -248,34 +150,13 @@ export default function RetroPolySection() {
     });
   };
 
-  const generate = async (scene: string) => {
-    setGen({ status: "loading", prompt: scene });
+  // Account-first (Kade 2026-12-10): capture the scene, then push to signup — the studio
+  // is where it actually generates. Signed-in visitors skip straight there.
+  const handoff = (scene: string) => {
     track("home_retro_prompt_submit", { surface: "retro_hero", had_text: true });
-    track("home_retro_free_started", { surface: "retro_hero" });
-    try {
-      const { data, error } = await supabase.functions.invoke("retro-free-image", {
-        body: { prompt: scene, visitorToken },
-      });
-      if (error) throw error;
-      if (data?.gated) {
-        setGen({ status: "gated", prompt: scene });
-        track("home_retro_free_gated", { reason: String(data.reason ?? "quota") });
-        return;
-      }
-      if (data?.image_url) {
-        setGen({ status: "done", prompt: scene, url: String(data.image_url) });
-        track("home_retro_free_succeeded", { surface: "retro_hero" });
-        return;
-      }
-      throw new Error(typeof data?.error === "string" ? data.error : "No image returned.");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Generation failed. Try again.";
-      setGen({ status: "error", prompt: scene, message });
-      track("home_retro_free_error", { surface: "retro_hero" });
-    }
+    const studio = `/app/lab/retro?prompt=${encodeURIComponent(scene)}`;
+    navigate(user ? studio : `/auth?mode=signup&returnTo=${encodeURIComponent(studio)}`);
   };
-
-  const busy = gen.status === "loading";
 
   return (
     <section
@@ -330,9 +211,7 @@ export default function RetroPolySection() {
             low-poly game art with that early-2000s look — your first image is free, right here.
           </p>
 
-          <RetroPromptBox value={prompt} onValue={setPrompt} inputRef={inputRef} onGenerate={generate} busy={busy} />
-
-          <ResultPanel gen={gen} onRetry={() => generate(prompt || ("prompt" in gen ? gen.prompt : ""))} />
+          <RetroPromptBox value={prompt} onValue={setPrompt} inputRef={inputRef} onGenerate={handoff} />
         </div>
 
         <ul className="mt-11 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
