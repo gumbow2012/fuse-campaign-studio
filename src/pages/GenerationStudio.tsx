@@ -1043,7 +1043,9 @@ function ReferenceCard({
       </button>
 
       <div className="relative h-[86px] w-[68px] shrink-0 overflow-hidden rounded-xl border border-white/12">
-        <img src={reference.url} alt={`Reference ${index + 1}`} className="h-full w-full object-cover" />
+        <div role="img" aria-label={`Reference ${index + 1}`} className="h-full w-full">
+          <AssetThumbnail url={reference.url} type="image" priority className="h-full aspect-auto" />
+        </div>
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
