@@ -34,6 +34,28 @@ test('ordinary two-reference Seedance retains reference-to-video routing', async
   assert.equal(Object.hasOwn(call.input,'end_image_url'),false);
 });
 
+test('Seedance sends every ordered reference for 20, 24 and 30 frame campaigns', async () => {
+  for (const count of [20, 24, 30]) {
+    const admin = fixture();
+    const refs = Array.from({length: count}, (_, i) => anchor('scene-' + i));
+    await startGeneration(admin, {input: input({startImageUrl: refs[0], endImageUrl: undefined, imageUrls: refs}), userId: 'user-1', privileged: true});
+    const call = globalThis.providerCalls[0];
+    assert.equal(call.endpoint, 'bytedance/seedance-2.5/reference-to-video');
+    assert.equal(call.input.image_urls.length, count);
+    refs.forEach((_, i) => assert.ok(call.input.image_urls[i].endsWith('/scene-' + i + '.png?token=fresh')));
+  }
+});
+
+test('oversized reference stacks fail before billing instead of silently losing frames', async () => {
+  for (const [model, count] of [['seedance-2.5', 31], ['poly-2.5', 30], ['seedance-2.0', 16]]) {
+    const admin = fixture();
+    await assert.rejects(startGeneration(admin, {input: input({model, startImageUrl: undefined, endImageUrl: undefined, imageUrls: Array.from({length: count}, (_, i) => anchor('scene-' + i))}), userId: 'user-1'}), /at most.*reference images/);
+    assert.equal(admin.writes.length, 0);
+    assert.equal(admin.charges.length, 0);
+    assert.equal(globalThis.providerCalls.length, 0);
+  }
+});
+
 test('end-only and additional references fail before records, credits or provider calls', async () => {
   for (const patch of [{startImageUrl:undefined},{startImageUrl:'  '},{imageUrls:[anchor('other')]}]) {
     const admin = fixture();
