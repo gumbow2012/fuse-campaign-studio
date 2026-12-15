@@ -1,21 +1,34 @@
 import { Env } from "./types";
 
+/** Constant-time string compare so key checks don't leak via timing. */
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let result = 0;
+  for (let i = 0; i < a.length; i++) result |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return result === 0;
+}
+
 /**
  * Verify the Supabase JWT and return the user ID.
- * Also supports a static X-Api-Key header for permanent server/testing access.
+ *
+ * Also supports a service X-Api-Key header for server/testing access. The key
+ * MUST come from the FUSE_API_KEY secret — never hardcoded. When the secret is
+ * unset, the bypass is disabled entirely and all callers must present a JWT.
+ *
+ * SECURITY: this bypass trusts an X-User-Id header, so whoever holds the key can
+ * act as any user. Treat FUSE_API_KEY as a high-value secret; prefer scoping or
+ * removing this path for anything but trusted first-party service calls.
  */
 export async function verifyToken(
   request: Request,
   env: Env,
 ): Promise<string> {
-  // Static API key bypass — no env var needed
-  const STATIC_API_KEY = "fuse_sk_live_k4d3m4dd3n2025xQ9zPv7";
+  const configuredKey = env.FUSE_API_KEY?.trim();
   const apiKey = request.headers.get("X-Api-Key");
-  if (apiKey && apiKey === STATIC_API_KEY) {
-    // Return a service-level user ID from the header or a default
+  if (apiKey && configuredKey && timingSafeEqual(apiKey, configuredKey)) {
+    // Service-level call: the user id is asserted by the trusted caller.
     const userId = request.headers.get("X-User-Id");
     if (!userId) throw new Error("X-User-Id header required when using X-Api-Key");
-    console.log(`[auth] Authenticated via API key for user: ${userId}`);
     return userId;
   }
 
