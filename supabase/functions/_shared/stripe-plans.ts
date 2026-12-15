@@ -106,6 +106,18 @@ export function isLegacyStarterFallbackPrice(plan: StripePlanDefinition, mode: S
   return mode === "live" && plan.key === "starter" && LEGACY_STARTER_PRICE_IDS.has(plan.priceId);
 }
 
+/**
+ * True when `priceId` is a grandfathered Starter price (the $49 era) that is no
+ * longer the current Starter price. The webhook flags these so renewals on a
+ * legacy price are reconciled rather than mistaken for the current tier.
+ */
+export function isLegacyStarterPriceId(
+  priceId: string | null | undefined,
+  mode: StripeBillingMode = "live",
+) {
+  return mode === "live" && !!priceId && LEGACY_STARTER_PRICE_IDS.has(priceId);
+}
+
 export function planFromKey(
   planKey: string | null | undefined,
   mode: StripeBillingMode = "live",
@@ -121,7 +133,16 @@ export function planFromPriceId(
 ) {
   if (!priceId) return null;
   const plans = getStripePlans(mode);
-  return Object.values(plans).find((plan) => plan.priceId === priceId) ?? null;
+  const direct = Object.values(plans).find((plan) => plan.priceId === priceId);
+  if (direct) return direct;
+  // Grandfathered Starter prices ($49 era) must still resolve to the Starter
+  // plan so a renewal invoice on a legacy price grants Starter credits instead
+  // of being silently dropped as an "unmapped plan". The webhook additionally
+  // emits a `legacy_starter_price_resolved` audit note for reconciliation.
+  // ponytail: legacy payers get CURRENT Starter credits (3000); if a legacy
+  // tier carried a different entitlement, confirm the amount with the owner.
+  if (mode === "live" && LEGACY_STARTER_PRICE_IDS.has(priceId)) return plans.starter;
+  return null;
 }
 
 export function planFromProductId(
