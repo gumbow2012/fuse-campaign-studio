@@ -126,7 +126,12 @@ export async function refundRegenCreditsIfNeeded(
       p_project_id: null,
       p_step_id: null,
     });
-    if (error) throw new Error(error.message);
+    if (error) {
+      // credit_ledger_refund_description_key (migration 20261214000000) makes a
+      // concurrent duplicate regen refund a no-op instead of a double credit.
+      if ((error as { code?: string }).code === "23505") continue;
+      throw new Error(error.message);
+    }
     refunded += 1;
   }
 

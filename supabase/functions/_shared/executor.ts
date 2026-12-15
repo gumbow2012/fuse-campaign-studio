@@ -284,7 +284,15 @@ export async function refundJobCreditsIfNeeded(
     p_project_id: null,
     p_step_id: null,
   });
-  if (refundError) throw new Error(refundError.message);
+  if (refundError) {
+    // Unique index credit_ledger_refund_description_key (migration
+    // 20261214000000) makes a concurrent second refund for the same job a
+    // no-op instead of a double credit. The losing writer lands here.
+    if ((refundError as { code?: string }).code === "23505") {
+      return { refunded: false, reason: "already_refunded" as const };
+    }
+    throw new Error(refundError.message);
+  }
 
   const refundRow = Array.isArray(refundRows) ? refundRows[0] : null;
   await logAuditEvent({

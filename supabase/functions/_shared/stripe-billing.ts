@@ -11,6 +11,7 @@ import {
 } from "./supabase-admin.ts";
 import {
   isLegacyStarterFallbackPrice,
+  isLegacyStarterPriceId,
   planFromKey,
   planFromPriceId,
   planFromProductId,
@@ -1566,7 +1567,20 @@ export function createStripeWebhookHandler(mode: StripeBillingMode) {
       }
 
       if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated") {
-        const subscription = object;
+        const eventSubscription = object;
+        // Out-of-order protection: Stripe does NOT guarantee webhook ordering,
+        // so a stale `.updated` (an older past_due/canceled snapshot) could
+        // otherwise overwrite a newer active state and silently downgrade a
+        // paying subscriber (lost plan + cycle credits). Re-fetch the
+        // authoritative current subscription and persist THAT, which makes
+        // delivery order irrelevant. A transient fetch error throws so Stripe
+        // retries with a fresh read rather than writing stale data.
+        // ponytail: still one check-then-write per event; genuinely concurrent
+        // deliveries for the same subscription could interleave — add a
+        // monotonic event-timestamp watermark column if that surfaces.
+        const subscription = typeof eventSubscription.id === "string"
+          ? ((await stripe.subscriptions.retrieve(eventSubscription.id)) as StripeObject)
+          : eventSubscription;
         const billingPeriod = extractSubscriptionPeriod(subscription);
         const plan = planFromPriceId(subscription.items?.data?.[0]?.price?.id ?? null, mode)
           ?? planFromProductId(subscription.items?.data?.[0]?.price?.product ?? null, mode);
@@ -1649,6 +1663,28 @@ export function createStripeWebhookHandler(mode: StripeBillingMode) {
             },
           }, admin);
           return json({ received: true, skipped: "unmapped plan" }, 200);
+        }
+
+        // A renewal on a grandfathered Starter price resolved to the current
+        // Starter plan — grant proceeds, but flag it so the owner can reconcile
+        // whether the legacy tier's credit entitlement differs.
+        if (isLegacyStarterPriceId(item?.price?.id ?? null, mode)) {
+          await logAuditEvent({
+            eventType: "stripe.subscription_invoice.legacy_starter_price_resolved",
+            message: "Subscription invoice on a legacy Starter price was granted current Starter credits.",
+            severity: "warning",
+            source: stripeSource("stripe-webhook", mode),
+            requestId,
+            metadata: {
+              billing_mode: mode,
+              stripe_event_id: event.id,
+              stripe_subscription_id: subscription.id,
+              stripe_invoice_id: typeof invoice.id === "string" ? invoice.id : null,
+              stripe_price_id: item?.price?.id ?? null,
+              resolved_plan: plan.key,
+              credits_granted: plan.monthlyCredits,
+            },
+          }, admin);
         }
 
         const customerId = typeof invoice.customer === "string" ? invoice.customer : stripeCustomerId;
