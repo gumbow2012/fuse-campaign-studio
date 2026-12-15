@@ -53,4 +53,9 @@ describe("Credit refund idempotency (P3)", () => {
     expect(executor).toContain('.eq("type", "refund")');
     expect(executor).toContain('.eq("description", refundDesc)');
   });
+
+  it("applies the same 23505 no-op guard on the regeneration refund path", async () => {
+    const regen = await read("supabase/functions/_shared/regeneration-run.ts");
+    expect(regen).toContain('.code === "23505"');
+  });
 });
